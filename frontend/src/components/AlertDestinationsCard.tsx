@@ -129,15 +129,15 @@ export default function AlertDestinationsCard({ clusters = NO_CLUSTERS, user = n
     columns.push({
       key: 'actions', title: 'Actions', cell: (d) => (
         <div className="zq-row-actions">
-          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => test(d)} disabled={busy === d.id} aria-label={`${busy === d.id ? 'Sending…' : 'Test'} ${d.name}`}>
-            <Send size={12} aria-hidden="true" /> {busy === d.id ? 'Sending…' : 'Test'}
+          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => test(d)} disabled={busy === d.id} aria-label={`${busy === d.id ? 'Sending a test' : 'Send a test'} to ${d.name}`}>
+            <Send size={12} aria-hidden="true" /> {busy === d.id ? 'Sending…' : 'Send a test'}
           </button>
           {canEdit && (
             <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => open(d)} aria-label={`Edit ${d.name}`}>
               <Pencil size={12} aria-hidden="true" /> Edit
             </button>
           )}
-          {canEdit && <ConfirmButton action="Delete" name={d.name} onConfirm={() => remove(d)} disabled={busy === d.id} />}
+          {canEdit && <ConfirmButton action="Delete" name={d.name} what={`ZELQORA stops sending alerts to ${d.name}. To get them back, you add it again.`} onConfirm={() => remove(d)} disabled={busy === d.id} />}
         </div>
       ),
     });

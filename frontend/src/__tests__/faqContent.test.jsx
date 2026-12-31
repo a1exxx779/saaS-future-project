@@ -119,6 +119,21 @@ describe('FAQ answers match the code', () => {
     expect(mentioned.length).toBeGreaterThan(5);
     expect(titles).toEqual(expect.arrayContaining(mentioned));
   });
+
+  it('pages, buttons and tabs that it and the setup guide name are called that in the app', () => {
+    // The words after "click", "open", "under" and the like name something on the screen.
+    const texts = [...FAQ_DATA.flatMap(({ answer, bulletPoints = [], tip = '' }) => [answer, ...bulletPoints, tip])].join('\n');
+    const named = [...texts.matchAll(/(?:[Cc]lick|[Cc]hoose|[Oo]pen|[Pp]ress|[Uu]nder|[Tt]hen|[Tt]he|[Ww]ith|[Oo]r|button|,) \*\*([^*]+)\*\*/g)].map((m) => m[1])
+      .filter((name) => /^[A-Z][^+]{2,}$/.test(name) && !name.endsWith(':'));
+    const sources = Object.entries(import.meta.glob('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }));
+    const [, guideSource] = sources.find(([path]) => path.endsWith('/DocsModal.tsx'));
+    const guide = [...guideSource.matchAll(/<strong>([^<]+ → [^<]+)<\/strong>/g)].flatMap((m) => m[1].split(' → '));
+    expect(named.length).toBeGreaterThan(25);
+    expect(guide).toEqual(['Clusters', 'Connect a cluster', 'Agent', 'Connect a cluster', 'Demo cluster']);
+    const app = sources.filter(([path]) => !/__tests__|faqContent|DocsModal|\.test\./.test(path)).map(([, source]) => source).join('\n');
+    const onScreen = (name) => ['>', '> ', "'", '"', '/> '].some((start) => app.includes(start + name)) || new RegExp(`^\\s+${name.replace(/[?]/g, '\\?')}\\s*$`, 'm').test(app);
+    expect([...new Set([...named, ...guide])].filter((name) => !onScreen(name))).toEqual([]);
+  });
 });
 
 describe('FaqPage', () => {

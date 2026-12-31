@@ -140,7 +140,7 @@ export default function ScimSettingsCard({ notify, onLoaded }: {
               </span>
             </div>
             <div className="zq-row-actions">
-              <ConfirmButton action="Revoke" name={`the token ending in ${token.hint}`} onConfirm={() => revoke(token)} disabled={busy} />
+              <ConfirmButton action="Revoke" name={`the token ending in ${token.hint}`} what="Your identity provider can’t create, change or suspend accounts with this token any more. The accounts stay as they are." onConfirm={() => revoke(token)} disabled={busy} />
             </div>
           </li>
         ))}

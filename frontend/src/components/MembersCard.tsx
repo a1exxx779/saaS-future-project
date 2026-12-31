@@ -103,7 +103,7 @@ export default function MembersCard({ userId, members, triggerToast, actions }: 
         <div className="zq-row-actions">
           <span>{m.mfa_enabled ? 'On' : 'Off'}</span>
           {m.mfa_enabled && m.id !== userId && (
-            <ConfirmButton action="Reset" name={`two-factor authentication of ${nameOf(m)}`} icon={<RotateCcw size={12} aria-hidden="true" />} onConfirm={() => resetMfa(m)} disabled={busy === m.id} />
+            <ConfirmButton action="Reset" name={`two-factor authentication of ${nameOf(m)}`} what="Turns it off, for example after a lost phone. They sign in with their password and can set it up again." icon={<RotateCcw size={12} aria-hidden="true" />} onConfirm={() => resetMfa(m)} disabled={busy === m.id} />
           )}
         </div>
       ),
@@ -117,7 +117,7 @@ export default function MembersCard({ userId, members, triggerToast, actions }: 
           >
             {m.is_active ? 'Suspend' : 'Let back in'}
           </button>
-          <ConfirmButton action="Remove" name={nameOf(m)} onConfirm={() => remove(m)} disabled={busy === m.id} />
+          <ConfirmButton action="Remove" name={nameOf(m)} what="Deletes their account at once, and the invites they sent that nobody used. The clusters they connected stay." onConfirm={() => remove(m)} disabled={busy === m.id} />
         </div>
       )),
     },
@@ -126,7 +126,7 @@ export default function MembersCard({ userId, members, triggerToast, actions }: 
   return (
     <FleetTable
       title="Members" name="members" clusters={NONE} list={{ ...page, error: members.error, reload: members.reload }} columns={columns} rowKey={(m) => m.id} sort={sort} onSort={onSort}
-      note="The people in your organization, and the role that decides what each of them may do." who={WHO.admins}
+      note="The people in your organization, and the role that decides what each of them may do. Suspend keeps somebody out until you let them back in; Remove deletes their account." who={WHO.admins}
       empty="No members." expected={3}
       above={(
         <details className="zq-inc-more">

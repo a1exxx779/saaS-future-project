@@ -160,13 +160,13 @@ describe('GitOpsPage', () => {
       expect(await screen.findByLabelText('Argo CD address')).toHaveValue('https://argo.acme.dev');
       fireEvent.click(screen.getByLabelText('Read from Flux'));
       fireEvent.change(screen.getByLabelText('Flux token'), { target: { value: 'secret' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save these settings' }));
       expect(await screen.findByText('Argo CD and Flux settings saved.')).toBeTruthy();
       expect(sent).toEqual([{
         argocd_enabled: true, argocd_url: 'https://argo.acme.dev', argocd_token: null, flux_enabled: true, flux_url: '', flux_token: 'secret', flux_namespace: 'flux-system',
       }]);
       expect(screen.getByLabelText('Flux token')).toHaveValue('new...tok');
-      fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Test the connection' }));
       expect(await screen.findByText('Flux refused the token.')).toBeTruthy();
     });
 
@@ -174,7 +174,7 @@ describe('GitOpsPage', () => {
       await show({});
       fireEvent.click(screen.getByRole('button', { name: 'Argo CD and Flux' }));
       expect(await screen.findByText(/Couldn’t load the Argo CD and Flux settings/)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save these settings' })).toBeNull();
     });
 
     it('offers the settings to admins only: the server refuses everybody else', async () => {

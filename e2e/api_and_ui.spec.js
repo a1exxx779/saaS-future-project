@@ -414,10 +414,10 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await input.press('Enter');
 
     // Verify the AI proposed remediation card appears with the Approve button
-    await expect(page.getByText(/Proposed fix: nothing happens until you approve it/).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Proposed fix: nothing happens until you send it/).first()).toBeVisible({ timeout: 10000 });
 
     // Approve it inside the chat
-    const approveBtn = page.getByRole('button', { name: /Approve and send the fix/ }).first();
+    const approveBtn = page.getByRole('button', { name: /Send the fix/ }).first();
     await expect(approveBtn).toBeVisible();
     await approveBtn.click();
     await expect(page.getByText(/Approved\. (The fix was sent|This is a demo cluster, so the fix was simulated)\.|Sent for approval\./).first()).toBeVisible();

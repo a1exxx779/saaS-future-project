@@ -96,7 +96,7 @@ describe('Audit exports (v4 item 22, part A)', () => {
     const toast = vi.fn();
     mockApi([SPLUNK], { [`POST ${BASE}/aexp-1/test`]: () => json({ delivered: false, error: 'Splunk answered HTTP 403.' }) });
     render(<AuditExportsCard triggerToast={toast} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Send test event to Security Splunk' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a test to Security Splunk' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('failed: Splunk answered HTTP 403.'), 'error'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete Security Splunk' }));
     expect(sentTo('DELETE', `${BASE}/aexp-1`)).toHaveLength(0);

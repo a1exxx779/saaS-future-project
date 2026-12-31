@@ -242,7 +242,7 @@ def execute_sre_command(
         target_name = target_c.name
         output = (
             f"Nothing was sent to cluster '{target_name}': the terminal can't apply fixes.\n"
-            f"Use the Heal button on the cluster, or POST /api/v1/clusters/{target_c.id}/self-heal."
+            f"Open the cluster on the Clusters page and send the fix there, or POST /api/v1/clusters/{target_c.id}/self-heal."
         )
         return output, "", 0
 

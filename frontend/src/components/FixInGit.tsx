@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { CheckCircle2, ExternalLink, XCircle } from 'lucide-react';
 import type { FixDecisions } from '../hooks/useFixDecisions';
 import type { Fix } from '../types/api';
@@ -27,6 +28,8 @@ export default function FixInGit({ fix, canAct, decisions, describedBy }: FixInG
   const { decide, deciding } = decisions;
   const arrived = fix.pull_request?.arrived_at;
   const busy = deciding.has(fix.action_id);
+  const says = useId();
+  const described = [describedBy, says].filter(Boolean).join(' ');
   return (
     <>
       <p className="zq-inc-text">
@@ -42,13 +45,18 @@ export default function FixInGit({ fix, canAct, decisions, describedBy }: FixInG
         </details>
       )}
       {canAct && (
+        <p id={says} className="zq-inc-text">
+          {!arrived && `“Run it now too” runs the fix in ${fix.cluster_name || 'the cluster'} without waiting for Git. `}“Stop waiting” leaves the pull request open in Git, and ZELQORA doesn’t propose the fix again for now.
+        </p>
+      )}
+      {canAct && (
         <div className="zq-inc-actions">
           {!arrived && (
-            <button type="button" className="btn btn-secondary" aria-describedby={describedBy} onClick={() => decide(fix.action_id, 'approve')} disabled={busy}>
+            <button type="button" className="btn btn-secondary" aria-describedby={described} onClick={() => decide(fix.action_id, 'approve')} disabled={busy}>
               <CheckCircle2 size={15} aria-hidden="true" /> Run it now too
             </button>
           )}
-          <button type="button" className="btn btn-secondary" aria-describedby={describedBy} onClick={() => decide(fix.action_id, 'reject', true)} disabled={busy}>
+          <button type="button" className="btn btn-secondary" aria-describedby={described} onClick={() => decide(fix.action_id, 'reject', true)} disabled={busy}>
             <XCircle size={15} aria-hidden="true" /> Stop waiting
           </button>
         </div>

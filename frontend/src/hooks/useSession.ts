@@ -65,7 +65,7 @@ export function useSession(triggerToast: TriggerToast): Session {
     storeSession(accessToken, ssoUser);
     setUser(ssoUser);
     setToken(accessToken);
-    triggerToast(`Signed in via SSO as ${ssoUser.email}`, 'success');
+    triggerToast(`You are signed in as ${ssoUser.email}.`, 'success');
   };
 
   const endLocalSession = useCallback(() => {
@@ -122,7 +122,7 @@ export function useSession(triggerToast: TriggerToast): Session {
 
     if (errParam) {
       setArrivedFromSso(false);
-      triggerToast(`OIDC Sign-In failed: ${errParam}`, 'error');
+      triggerToast(`Single sign-on failed: ${errParam}`, 'error');
       return;
     }
     if (!code || !state) {
@@ -144,7 +144,7 @@ export function useSession(triggerToast: TriggerToast): Session {
         startSsoSession(data.access_token, data.user);
       } catch (err) {
         setArrivedFromSso(false);
-        triggerToast(`OIDC SSO Error: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        triggerToast(`Single sign-on failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     })();
     // triggerToast is stable (useToast); the callback is handled once per state.
@@ -207,7 +207,7 @@ export function useSession(triggerToast: TriggerToast): Session {
       setUser(null);
       setToken(null);
       setArrivedFromSso(false);
-      triggerToast('Session expired — please sign in again.', 'warning');
+      triggerToast('Your session has ended. Sign in again.', 'warning');
     };
     window.addEventListener('zelqora:session-expired', handleSessionExpired);
     return () => window.removeEventListener('zelqora:session-expired', handleSessionExpired);
@@ -217,7 +217,7 @@ export function useSession(triggerToast: TriggerToast): Session {
     soundFx.playClick();
     const endedOnServer = apiClient.auth.logout();
     endLocalSession();
-    triggerToast('Logged out successfully.', 'info');
+    triggerToast('You are signed out.', 'info');
     await endedOnServer;
   }, [endLocalSession, triggerToast]);
 

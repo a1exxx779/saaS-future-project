@@ -43,6 +43,7 @@ function MomentsTable({ moments, now }: { moments: Moment[]; now: number }) {
                   <span>
                     <span className="zq-hist-kind">{KINDS[m.kind]}{m.kind === 'incident' && (m.tone === 'warn' ? ', warning' : ', critical')}</span>
                     {m.incidentId ? <Link to={`/incidents?incident=${encodeURIComponent(m.incidentId)}`}>{m.title}</Link> : <strong>{m.title}</strong>}
+                    {m.term && <>{' '}<span className="zq-attn-term">{m.term}</span></>}
                   </span>
                 </span>
               </td>

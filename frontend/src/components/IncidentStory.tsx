@@ -142,22 +142,36 @@ function Diagnosis({ incident }: { incident: IncidentDetail }) {
   );
 }
 
+/** What the last fix came to, by its status. */
+const LAST_FIX: Record<string, string> = {
+  COMPLETED: 'The last fix ran, and ZELQORA checked that it helped.',
+  UNVERIFIED: 'The last fix ran, but it isn’t confirmed that it helped.',
+  SIMULATED: 'The last fix was only simulated, because this is a demo cluster.',
+  REGRESSED: 'The last fix helped at first, but the error came back.',
+  FAILED: 'The last fix failed.',
+  REJECTED: 'The last fix was rejected.',
+  EXPIRED: 'The last fix expired and never ran.',
+  PENDING_APPROVAL: 'The fix runs only once somebody approves it.',
+  DISPATCHED: 'The agent is running a fix now.',
+  PENDING: 'The fix waits for the agent’s next report.',
+  PULL_REQUEST: 'The fix waits in Git until somebody merges its pull request.',
+};
+
 /** Where the incident stands, and what the last fix did. */
 function Result({ incident }: { incident: IncidentDetail }) {
   const latest = incident.fixes[0];
-  const status = latest && describeRemediationStatus(latest.status);
+  const lastFix = latest && (latest.status === 'PULL_REQUEST' && latest.pull_request?.arrived_at
+    ? 'The fix came through Git, and ZELQORA checks whether the error is gone.'
+    : LAST_FIX[latest.status] || `The last fix: ${describeRemediationStatus(latest.status).label.toLowerCase()}.`);
   const resolved = incident.status === 'RESOLVED';
   const duration = incidentDuration(incident);
   return (
     <>
       <p className="zq-inc-text zq-inc-cause">
         {resolved ? `Resolved${duration ? ` after ${duration}` : ''}.`
-          : !latest ? 'Still open. No fix has run.'
-            : latest.status === 'PENDING_APPROVAL' ? 'Still open. The fix runs only once somebody approves it.'
-              : latest.status === 'PULL_REQUEST' ? 'Still open. The fix waits in Git until somebody merges its pull request.'
-              : `Still open. The last fix: ${status?.label.toLowerCase()}.`}
+          : `Still open. ${lastFix || 'No fix has run.'}`}
       </p>
-      {resolved && latest && <p className="zq-inc-text">The last fix: {status?.label.toLowerCase()}.</p>}
+      {resolved && lastFix && <p className="zq-inc-text">{lastFix}</p>}
       {resolved && !latest && <p className="zq-inc-text">It ended without a fix from ZELQORA.</p>}
       {fixDetails(latest?.verification_details) && <p className="zq-inc-text">{fixDetails(latest?.verification_details)}</p>}
       {latest?.rolled_back && <p className="zq-inc-text">The change was undone automatically.</p>}

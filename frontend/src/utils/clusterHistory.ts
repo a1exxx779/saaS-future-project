@@ -1,5 +1,6 @@
 import type { Incident, RemediationAction, TelemetryTrendPoint, WorkloadChange } from '../types/api';
 import { describeEvent, formatDuration, splitMessage } from './incidents';
+import { problemWords } from './problemWords';
 import { describeAction, describeRemediationStatus } from './remediationStatus';
 
 export const DAY_MS = 24 * 3_600_000;
@@ -33,6 +34,8 @@ export interface Moment {
   /** When it ended; null while an incident is open. A change or a fix is one moment. */
   to: number | null;
   title: string;
+  /** The Kubernetes term for an incident's title. */
+  term?: string;
   where: string;
   details: string[];
   incidentId?: string;
@@ -51,7 +54,7 @@ function incidentMoment(incident: Incident): Moment {
   const length = open ? 'Still open.' : Number.isNaN(ended) ? 'Resolved; when wasn’t recorded.' : `Resolved after ${formatDuration(ended - from)}.`;
   return {
     key: incident.id, kind: 'incident', tone: incident.severity === 'WARNING' ? 'warn' : 'bad', from, to,
-    title: incident.issue_type, where: placeOf(incident.namespace, incident.pod_name),
+    ...problemWords(incident.issue_type), where: placeOf(incident.namespace, incident.pod_name),
     details: [length, shorten(cause || message)].filter(Boolean), incidentId: incident.id,
   };
 }

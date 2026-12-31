@@ -197,7 +197,7 @@ export default function ClusterDetailModal({
       if (!res.ok) {
         setAiScanResult({
           status: 'FAILED',
-          message: data?.detail || data?.message || `AI scan failed (HTTP ${res.status}).`,
+          message: data?.detail || data?.message || `The diagnosis didn’t run: the server answered ${res.status}.`,
         });
         return;
       }
@@ -206,7 +206,7 @@ export default function ClusterDetailModal({
     } catch (e) {
       setAiScanResult({
         status: 'FAILED',
-        message: messageOf(e) || 'Failed to execute autonomous AI scan.',
+        message: messageOf(e) || 'The diagnosis didn’t run: the server can’t be reached.',
       });
     } finally {
       setAiScanLoading(false);
@@ -322,7 +322,7 @@ export default function ClusterDetailModal({
             className="btn btn-secondary zq-btn-ai"
             onClick={handleAiScanAndHeal}
             disabled={busy}
-            title="Diagnoses what is failing and sends or proposes their fixes, as this cluster's rules allow"
+            aria-describedby="diagnose-does"
           >
             {aiScanLoading ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}
             <span>{aiScanLoading ? 'Diagnosing…' : 'Diagnose and fix'}</span>
@@ -341,6 +341,11 @@ export default function ClusterDetailModal({
         </>
       )}
     >
+      {canManage && !silent && (
+        <p id="diagnose-does" className="zq-inc-text zq-dialog-explains">
+          “Diagnose and fix” looks at every failing pod again and sends the safe fixes. If this cluster’s rules ask for an approval, a fix waits for one first.
+        </p>
+      )}
       <ClusterDetailBanners
         cluster={cluster}
         healingLoading={healingLoading}

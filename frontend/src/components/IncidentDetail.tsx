@@ -137,7 +137,8 @@ export default function IncidentDetail({
           {term && <span className="zq-attn-term">{term}</span>}
         </div>
         <p className="zq-inc-place"><Where incident={detail} />. {when(detail)}.</p>
-        <div className="zq-inc-who"><span>Owner:</span><IncidentOwner incident={detail} user={user} onChanged={load} triggerToast={triggerToast} /></div>
+        <div className="zq-inc-who"><span>Owner:</span><IncidentOwner incident={detail} user={user} onChanged={load} triggerToast={triggerToast} says="incident-owner-says" /></div>
+        {user && user.role !== 'viewer' && <p id="incident-owner-says" className="zq-section-note">The owner is who looks into it, so that others know. Claiming it changes nothing in the cluster.</p>}
       </header>
 
       <div className="zq-inc-columns">

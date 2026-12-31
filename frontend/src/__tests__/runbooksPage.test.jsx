@@ -262,7 +262,7 @@ describe('Runbooks page (v4 item 20, part B)', () => {
     render(<RunbooksPage clusters={CLUSTERS} user={{ role: 'admin' }} triggerToast={toast} />, { wrapper: MemoryRouter });
     const row = (await screen.findByText('Restart and check')).closest('tr');
     fireEvent.click(within(row).getByRole('button', { name: 'Delete Restart and check' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Keep' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
     expect(calls('DELETE', '/api/v1/runbooks/rb-1')).toHaveLength(0);
     fireEvent.click(within(row).getByRole('button', { name: 'Delete Restart and check' }));
     fireEvent.click(within(row).getByRole('button', { name: 'Confirm delete Restart and check' }));

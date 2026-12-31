@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -45,8 +45,11 @@ const healthOf = (issue: PodIssue): ClusterHealth => (CRITICAL_PODS.includes(iss
 /** The server's own entry for a cluster it hears nothing from, or can't reach. It isn't a pod. */
 const notAPod = (issue: PodIssue): boolean => isSilentAgent(issue) || issue.status === 'Unreachable';
 
-/** Runs the fix planned for a pod. Disabled when no automatic fix would help. */
-function FixButton({ issue, onFix, disabled = false, small = false }: { issue: PodIssue; onFix: SendFix; disabled?: boolean; small?: boolean }) {
+/** Says where a pod's fix goes, above every list with fix buttons. */
+const SENDS = 'pod-fix-sends';
+
+/** Runs the fix planned for a pod. Disabled when no automatic fix would help. `does`: the id of the text that says what it does. */
+function FixButton({ issue, onFix, does, disabled = false, small = false }: { issue: PodIssue; onFix: SendFix; does: string; disabled?: boolean; small?: boolean }) {
   const fix = classifyRemediationAction(issue);
   return (
     <button
@@ -56,7 +59,7 @@ function FixButton({ issue, onFix, disabled = false, small = false }: { issue: P
         if (fix.action && confirmPlannedFix(fix.plan)) onFix(issue.pod_name, issue.namespace, fix.action);
       }}
       disabled={disabled || !fix.automatic}
-      title={fix.description}
+      aria-describedby={fix.automatic ? `${does} ${SENDS}` : does}
     >
       <Zap size={14} aria-hidden="true" />
       <span>{fix.label}</span>
@@ -147,6 +150,7 @@ function Diagnosis({ issue }: { issue: PodIssue }) {
 }
 
 function IssueCard({ clusterId, issue, onFix, healing }: { clusterId?: string; issue: PodIssue; onFix: SendFix | null; healing: boolean }) {
+  const does = useId();
   const silent = notAPod(issue);
   const fix = classifyRemediationAction(issue);
   const kind = otherKind(issue.status);
@@ -168,9 +172,9 @@ function IssueCard({ clusterId, issue, onFix, healing }: { clusterId?: string; i
             <p className="zq-section-note">It is running again for now. ZELQORA calls it healthy once it has run for 5 minutes without a crash.</p>
           )}
         </div>
-        {!silent && onFix && <FixButton issue={issue} onFix={onFix} disabled={healing} />}
+        {!silent && onFix && <FixButton issue={issue} onFix={onFix} does={does} disabled={healing} />}
       </div>
-      <FixPlanNote plan={issue.fix_plan} proposal={issue.runbook_proposal} />
+      <FixPlanNote plan={issue.fix_plan} proposal={issue.runbook_proposal} fixId={does} />
       <RestartImpactNote impact={fix.automatic ? issue.restart_impact : null} />
       {!silent && !onFix && fix.automatic && <p className="zq-section-note">An operator or an admin can send it.</p>}
 
@@ -213,7 +217,9 @@ function podState(pod: ListedPod): [ClusterHealth, string] {
 }
 
 function PodRow({ pod, issue, onFix, healing, stale }: { pod: ListedPod; issue: PodIssue | null; onFix: SendFix | null; healing: boolean; stale: boolean }) {
+  const does = useId();
   const [health, label]: [ClusterHealth, string] = issue ? [healthOf(issue), issue.status] : podState(pod);
+  const fix = issue && onFix ? classifyRemediationAction(issue) : null;
   return (
     <tr>
       <td><strong>{pod.pod_name}</strong></td>
@@ -223,8 +229,8 @@ function PodRow({ pod, issue, onFix, healing, stale }: { pod: ListedPod; issue: 
       <td data-label="Memory">{pod.memory_pct == null ? <span className="zq-inc-muted">Not measured</span> : `${pod.memory_pct}% of what it asks for`}</td>
       <td data-label="Restarts">{pod.restart_count ?? 0}</td>
       <td data-label="Look into it">
-        {issue && onFix && classifyRemediationAction(issue).automatic
-          ? <FixButton issue={issue} onFix={onFix} disabled={healing} small />
+        {issue && onFix && fix?.automatic
+          ? <div className="zq-pod-fix"><p id={does} className="zq-inc-muted">{fix.description}</p><FixButton issue={issue} onFix={onFix} does={does} disabled={healing} small /></div>
           : <CopyButton label={`the command for ${pod.pod_name}`} value={describeCommand(pod)} text="kubectl describe" className="zq-btn-sm" />}
       </td>
     </tr>
@@ -295,6 +301,13 @@ export function ClusterIssuesTab({
         )}
       </div>
 
+      {handleSelfHeal && failing.some((issue) => classifyRemediationAction(issue).automatic) && (
+        <p id={SENDS} className="zq-inc-text zq-dialog-explains">
+          {cluster.is_mock ? 'A pod’s own button only simulates the fix, because this is a demo cluster.'
+            : 'A pod’s own button sends only that fix. It waits for an approval too, if the rules ask for one.'}
+        </p>
+      )}
+
       {workloadView === 'failing' && issues.length > 0 && (
         <ul className="zq-issue-list">
           {issues.map((issue, idx) => (
@@ -349,7 +362,7 @@ export function ClusterIssuesTab({
               The cluster has {count(cluster.total_pods, 'pod', 'pods')}. The agent lists every failing one and the first 50 of the others.
             </p>
           )}
-          <table className="data-table zq-stack-table zq-dialog-table" aria-label="Pods">
+          <table className="data-table zq-stack-table zq-dialog-table zq-pods-table" aria-label="Pods">
             <thead>
               <tr>{['Pod', 'Namespace', stateTitle(stale), 'Ready', 'Memory', 'Restarts', 'Look into it'].map((title) => <th key={title}>{title}</th>)}</tr>
             </thead>

@@ -68,7 +68,7 @@ describe('the groups card', () => {
   it('leaves everything as it was when the admin changes their mind', async () => {
     const select = await open();
     fireEvent.change(select, { target: { value: 'viewer' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Leave it' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(select.value).toBe('');
     expect(screen.queryByRole('button', { name: /Give the role/ })).toBeNull();
     expect(document.activeElement).toBe(select);

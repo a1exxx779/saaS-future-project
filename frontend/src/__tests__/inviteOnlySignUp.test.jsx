@@ -22,7 +22,7 @@ describe('Signing up where accounts are by invitation only', () => {
 
   it('says so and asks for the invite token', async () => {
     openModal({ demo_login: false, invite_only: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
     expect(await screen.findByText(/by invitation only/)).toBeInTheDocument();
     expect(screen.getByLabelText('Organization invite token')).toBeRequired();
     expect(screen.queryByText('(optional)')).toBeNull();
@@ -44,7 +44,7 @@ describe('Signing up where accounts are by invitation only', () => {
 
   it('leaves the token optional everywhere else', async () => {
     openModal({ demo_login: false, invite_only: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/auth/options'));
     expect(screen.getByLabelText('Organization invite token (optional)')).not.toBeRequired();
     expect(screen.queryByText(/by invitation only/)).toBeNull();

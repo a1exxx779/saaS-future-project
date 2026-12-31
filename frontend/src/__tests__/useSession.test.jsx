@@ -104,7 +104,7 @@ describe('useSession', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.token).toBeNull();
     expect(localStorage.getItem('zelqora_token')).toBeNull();
-    expect(toast).toHaveBeenCalledWith('Logged out successfully.', 'info');
+    expect(toast).toHaveBeenCalledWith('You are signed out.', 'info');
   });
 
   it('shows the sign-in screen at once, without waiting for the server', async () => {
@@ -115,7 +115,7 @@ describe('useSession', () => {
     let ended;
     act(() => { ended = result.current.logout(); });
     expect(result.current.user).toBeNull();
-    expect(toast).toHaveBeenCalledWith('Logged out successfully.', 'info');
+    expect(toast).toHaveBeenCalledWith('You are signed out.', 'info');
     await act(async () => { answer(json({ ok: true })); await ended; });
   });
 
@@ -135,7 +135,7 @@ describe('useSession', () => {
     const { result } = renderSession(toast);
     await act(async () => result.current.logout());
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(toast).toHaveBeenCalledWith('Logged out successfully.', 'info');
+    expect(toast).toHaveBeenCalledWith('You are signed out.', 'info');
   });
 
   it('reports an SSO callback the server answers without tokens', async () => {
@@ -143,7 +143,7 @@ describe('useSession', () => {
     vi.stubGlobal('fetch', fetchMock);
     renderSession(toast, `${OIDC_CALLBACK_PATH}?code=c1&state=session-test-1`);
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith('OIDC SSO Error: OIDC callback verification failed.', 'error')
+      expect(toast).toHaveBeenCalledWith('Single sign-on failed: OIDC callback verification failed.', 'error')
     );
     expect(localStorage.getItem('zelqora_token')).toBeNull();
   });
@@ -158,7 +158,7 @@ describe('useSession', () => {
     const { result } = renderSession(toast, `${OIDC_CALLBACK_PATH}?code=c2&state=session-test-2`);
     await waitFor(() => expect(result.current.token).toBe('sso'));
     expect(localStorage.getItem('zelqora_token')).toBe('sso');
-    expect(toast).toHaveBeenCalledWith('Signed in via SSO as dee@example.com', 'success');
+    expect(toast).toHaveBeenCalledWith('You are signed in as dee@example.com.', 'success');
   });
 
   it('ignores an SSO callback without a code or state', () => {

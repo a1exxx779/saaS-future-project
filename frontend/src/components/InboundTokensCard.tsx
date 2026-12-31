@@ -142,7 +142,7 @@ export default function InboundTokensCard({ user = null, triggerToast }: { user?
     { key: 'state', title: 'State', sort: 'asc', cell: (t) => <StateBadge health={t.is_active ? 'healthy' : 'offline'}>{t.is_active ? 'Active' : 'Revoked'}</StateBadge> },
     {
       key: 'actions', title: 'Actions',
-      cell: (t) => (t.is_active ? <div className="zq-row-actions"><ConfirmButton action="Revoke" name={t.name} onConfirm={() => revoke(t)} /></div> : <span className="zq-inc-muted">None</span>),
+      cell: (t) => (t.is_active ? <div className="zq-row-actions"><ConfirmButton action="Revoke" name={t.name} what="The tool that uses this token can’t reach ZELQORA any more, from now on. To connect it again, you create a new token." onConfirm={() => revoke(t)} /></div> : <span className="zq-inc-muted">None</span>),
     },
   ];
 

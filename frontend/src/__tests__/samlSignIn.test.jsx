@@ -134,7 +134,7 @@ describe('the SAML callback', () => {
     expect(localStorage.getItem('zelqora_token')).toBe('saml-token');
     expect(JSON.parse(localStorage.getItem('zelqora_user'))).toEqual(USER);
     expect(sessionStorage.getItem(SAML_VERIFIER_KEY)).toBeNull();
-    expect(toast).toHaveBeenCalledWith('Signed in via SSO as dana@acme.test', 'success');
+    expect(toast).toHaveBeenCalledWith('You are signed in as dana@acme.test.', 'success');
   });
 
   it('reports the reason the server gave and stores nothing', async () => {

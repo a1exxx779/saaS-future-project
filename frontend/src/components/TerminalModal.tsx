@@ -263,9 +263,9 @@ export default function TerminalModal({ onClose }: { onClose: () => void }) {
       <div className="zq-terminal-head">
         <h2>Terminal</h2>
         <span role="status"><StateBadge health={health}>{connection}</StateBadge></span>
-        <button type="button" className="btn btn-secondary zq-btn-sm" onClick={copyTerminalOutput} title="Copy the output">
+        <button type="button" className="btn btn-secondary zq-btn-sm" onClick={copyTerminalOutput}>
           {copied === 'Copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-          <span>{copied || 'Copy'}</span>
+          <span>{copied || 'Copy the output'}</span>
         </button>
         <button
           type="button"

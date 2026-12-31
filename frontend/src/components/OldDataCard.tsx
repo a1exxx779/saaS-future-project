@@ -33,7 +33,7 @@ export default function OldDataCard({ canDelete, triggerToast }: { canDelete: bo
       note={`Every few hours, ZELQORA deletes CPU and memory history older than ${METRICS_DAYS} days, and resolved incidents, entries in incident timelines and finished fixes older than ${INCIDENT_DAYS} days. Open incidents, your settings and the audit log stay.`}
     >
       {canDelete && (
-        <div className="zq-row-actions"><ConfirmButton action="Delete now" confirm="Yes, delete" name="what is old enough" onConfirm={remove} disabled={busy} /></div>
+        <div className="zq-row-actions"><ConfirmButton action="Delete now" confirm="Yes, delete" name="what is old enough" what="Deletes it now instead of in the next hours. That can’t be undone." onConfirm={remove} disabled={busy} /></div>
       )}
     </PagePanel>
   );

@@ -320,6 +320,35 @@
   margin-top: 8px;
 }
 
+/* What the buttons above or below it do. */
+.zq-dialog-explains {
+  margin-bottom: 14px;
+}
+
+/* The list of all pods: what a fix does takes no room from the pods' names. */
+.zq-pods-table th:first-child {
+  width: 21%;
+}
+
+.zq-pods-table th:last-child {
+  width: 32%;
+}
+
+.zq-pods-table td .zq-inc-muted {
+  overflow-wrap: break-word;
+}
+
+/* A pod's fix in the table of all pods: what it does, and its button. */
+.zq-pod-fix {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.zq-pod-fix > p {
+  margin: 0;
+}
+
 .zq-issue-head {
   display: flex;
   flex-wrap: wrap;

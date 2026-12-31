@@ -83,7 +83,7 @@ export default function SamlSettingsCard({ orgId, notify }: { orgId: string; not
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        notify(data.detail || 'Failed to save the SAML settings.', 'error');
+        notify(data.detail || 'The SAML settings weren’t saved.', 'error');
         return;
       }
       setConfig(data as OrgSamlConfig);

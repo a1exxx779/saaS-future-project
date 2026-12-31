@@ -222,7 +222,7 @@ describe('App', () => {
       mount();
       fireEvent.click(await screen.findByRole('button', { name: /account and tools$/ }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-      await waitFor(() => expect(screen.getByText('Logged out successfully.')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText('You are signed out.')).toBeInTheDocument());
       const logout = fetchImpl.mock.calls.find(([u]) => u === '/api/v1/auth/logout');
       expect(logout[1].headers.get('Authorization')).toBe('Bearer session-token');
       expect(logout[1].headers.get('X-Zelqora-Session')).toBe('cookie'); // the server ends the cookie's session too
@@ -250,7 +250,7 @@ describe('App', () => {
       mount();
       await screen.findByRole('button', { name: /account and tools$/ });
       act(() => window.dispatchEvent(new Event('zelqora:session-expired')));
-      expect(await screen.findByText('Session expired — please sign in again.')).toBeInTheDocument();
+      expect(await screen.findByText('Your session has ended. Sign in again.')).toBeInTheDocument();
       expect(signInScreen()).toBeInTheDocument();
     });
   });
@@ -368,7 +368,7 @@ describe('App', () => {
         'POST /api/v1/auth/oidc/callback': () => json({ access_token: 'sso-token', refresh_token: null, user: USER }),
       });
       mount('/auth/oidc/callback?code=the-code&state=state-ok');
-      expect(await screen.findByText('Signed in via SSO as oncall@example.com')).toBeInTheDocument();
+      expect(await screen.findByText('You are signed in as oncall@example.com.')).toBeInTheDocument();
       expect(location()).toBe('/');
       const call = fetchImpl.mock.calls.find(([u]) => u === '/api/v1/auth/oidc/callback');
       expect(JSON.parse(call[1].body)).toEqual({ code: 'the-code', state: 'state-ok' });
@@ -379,13 +379,13 @@ describe('App', () => {
     it('reports a refused SSO sign-in and stores nothing', async () => {
       serve({ 'POST /api/v1/auth/oidc/callback': () => json({ detail: 'State expired' }, 400) });
       mount('/auth/oidc/callback?code=the-code&state=state-refused');
-      expect(await screen.findByText('OIDC SSO Error: State expired')).toBeInTheDocument();
+      expect(await screen.findByText('Single sign-on failed: State expired')).toBeInTheDocument();
       expect(localStorage.getItem('zelqora_token')).toBeNull();
     });
 
     it('reports the error the identity provider sent back', async () => {
       mount('/auth/oidc/callback?error=access_denied&error_description=User%20cancelled');
-      expect(await screen.findByText('OIDC Sign-In failed: User cancelled')).toBeInTheDocument();
+      expect(await screen.findByText('Single sign-on failed: User cancelled')).toBeInTheDocument();
       expect(called('POST', '/api/v1/auth/oidc/callback')).toBe(false);
     });
   });

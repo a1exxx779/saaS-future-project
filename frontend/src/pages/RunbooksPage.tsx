@@ -93,7 +93,7 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
         <div className="zq-row-actions">
           <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => setOpen({ form: 'run', runbook: rb })} aria-label={`Run ${rb.name}`}><Play size={12} aria-hidden="true" /> Run</button>
           {canEdit && <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => setOpen({ form: 'edit', runbook: rb })} aria-label={`Edit ${rb.name}`}><Pencil size={12} aria-hidden="true" /> Edit</button>}
-          {canEdit && <ConfirmButton action="Delete" name={rb.name} onConfirm={() => remove(rb)} />}
+          {canEdit && <ConfirmButton action="Delete" name={rb.name} what="It can’t be run or proposed any more. A run that already started goes on." onConfirm={() => remove(rb)} />}
         </div>
       ),
     });

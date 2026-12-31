@@ -189,7 +189,7 @@ describe('sending a fix to Git', () => {
     fixes = [fix({ status: 'COMPLETED' }), fix({ action_id: 'act-2', status: 'COMPLETED', can_open_pull_request: false, pull_request: PULL })];
     show();
     const table = within(await screen.findByRole('table'));
-    expect(table.getByRole('button', { name: 'Send to Git too' })).toHaveAccessibleDescription('Raise the memory limit Keeps Argo CD or Flux from undoing the fix.');
+    expect(table.getByRole('button', { name: 'Send to Git too' })).toHaveAccessibleDescription('Raise the memory limit In Git too, Argo CD or Flux can’t undo the fix. You see the change before anything is sent.');
     expect(table.getByRole('link', { name: 'See the pull request on github.com' })).toHaveAttribute('href', PULL.url);
   });
 
@@ -234,7 +234,9 @@ describe('a fix that waits in Git', () => {
   it('can be run in the cluster as well, or given up', async () => {
     fixes = [inGit()];
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Run it now too' }));
+    expect(await screen.findByRole('button', { name: 'Run it now too' })).toHaveAccessibleDescription(/“Run it now too” runs the fix in .+ without waiting for Git\./);
+    expect(screen.getByRole('button', { name: 'Stop waiting' })).toHaveAccessibleDescription(/“Stop waiting” leaves the pull request open in Git/);
+    fireEvent.click(screen.getByRole('button', { name: 'Run it now too' }));
     await waitFor(() => expect(sent().at(-1)).toEqual(['/api/v1/remediations/act-1/approve', undefined]));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop waiting' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));

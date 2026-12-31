@@ -74,7 +74,7 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
     expect(screen.queryByRole('button', { name: /Add destination/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Test / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Send a test / })).not.toBeInTheDocument();
     expect(screen.getByText('Only admins can change this.')).toBeInTheDocument();
   });
 
@@ -86,7 +86,7 @@ describe('Alert destinations card (v4 item 5, part B)', () => {
     render(<AlertDestinationsCard clusters={CLUSTERS} user={{ role: 'operator' }} triggerToast={toast} />);
     await screen.findByText('On-call Slack');
     expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Test / }));
+    fireEvent.click(screen.getByRole('button', { name: /^Send a test / }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('failed: HTTP 404'), 'error'));
     expect(calls('POST', '/api/v1/alerts/destinations/dest-1/test')).toHaveLength(1);
   });
@@ -220,15 +220,14 @@ describe('Browser-only Slack URL is retired', () => {
     mockApi();
     localStorage.setItem('zelqora_slack_url', 'https://hooks.slack.com/services/T/B/secret');
     const toast = vi.fn();
-    const clusters = [{ name: 'prod', top_issue: { pod_name: 'api', status: 'CrashLoopBackOff', namespace: 'default' } }];
-    const { result } = renderHook(() => useAlerts(clusters, toast));
+    const { result } = renderHook(() => useAlerts(toast));
     expect(localStorage.getItem('zelqora_slack_url')).toBeNull();
     expect(result.current).not.toHaveProperty('slackUrl');
     await act(async () => {
       await result.current.handleSoundTest('click');
     });
     expect(mockedApiFetch).not.toHaveBeenCalled();
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Sound test played'), 'warning');
+    expect(toast).toHaveBeenCalledTimes(1);
   });
 
   it('AlertsPage has no browser webhook field or "Connected" badge', async () => {

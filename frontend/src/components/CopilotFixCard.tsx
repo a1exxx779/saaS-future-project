@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Check, CheckCircle2, Copy, RefreshCw, X, XCircle, Zap } from 'lucide-react';
 import type { FixDecision } from '../hooks/useCopilotChat';
 import type { FleetCluster } from '../hooks/useClusters';
@@ -40,16 +40,17 @@ async function clusterFor(target: string, namespace: string, clusters: FleetClus
   } catch (err) {
     throw new Error(`Nothing was sent: couldn't check which cluster runs ${target}. ${messageOf(err)}`);
   }
-  if (failing.length > 1) throw new Error(`${target} is failing in more than one cluster. Use the Heal button on the one you mean.`);
+  if (failing.length > 1) throw new Error(`${target} is failing in more than one cluster. Open the one you mean on the Clusters page and send the fix there.`);
   const only = clusters.length === 1 ? clusters[0].cluster_id || clusters[0].id : undefined;
   const clusterId = failing[0] || only;
-  if (!clusterId) throw new Error(`Couldn't tell which cluster runs ${target}. Use the Heal button on that cluster instead.`);
+  if (!clusterId) throw new Error(`Couldn't tell which cluster runs ${target}. Open that cluster on the Clusters page and send the fix there.`);
   return clusterId;
 }
 
 /** A command in the copilot's answer. One that ZELQORA can run as a fix can be approved here; others are only copied. */
 export default function CopilotFixCard({ code, decision, onDecide, clusters, known, canSend, onSent, triggerToast }: CopilotFixCardProps) {
   const [copied, setCopied] = useState(false);
+  const says = useId();
   const { namespace, target, action } = parseProposedCommand(code);
 
   const copy = async () => {
@@ -98,13 +99,13 @@ export default function CopilotFixCard({ code, decision, onDecide, clusters, kno
             </p>
           ) : (
             <>
-              <p>Proposed fix: nothing happens until you approve it</p>
+              <p id={says}>Proposed fix: nothing happens until you send it. If the cluster’s rules ask for an approval, it waits for one first.</p>
               <ProposedFixNotes target={target} namespace={namespace} action={action} />
               {canSend ? (
                 <div className="zq-chat-buttons">
-                  <button type="button" className="btn btn-primary" onClick={approve} disabled={sending}>
+                  <button type="button" className="btn btn-primary" aria-describedby={says} onClick={approve} disabled={sending}>
                     {sending ? <RefreshCw size={13} className="spin" aria-hidden="true" /> : <Zap size={13} aria-hidden="true" />}
-                    {sending ? 'Sending the fix…' : 'Approve and send the fix'}
+                    {sending ? 'Sending the fix…' : 'Send the fix'}
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => onDecide({ state: 'dismissed' })} disabled={sending}>
                     <X size={13} aria-hidden="true" /> Dismiss

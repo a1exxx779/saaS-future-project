@@ -229,7 +229,7 @@ describe('a fix the copilot proposes', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix api' } });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     fireEvent.submit(screen.getByRole('textbox').closest('form') || screen.getByRole('textbox'));
-    return screen.findByRole('button', { name: /Approve and send the fix/ });
+    return screen.findByRole('button', { name: /Send the fix/ });
   }
   const sent = () => asked.filter((url) => url.includes('/self-heal'));
 

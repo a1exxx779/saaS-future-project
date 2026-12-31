@@ -188,7 +188,8 @@ describe('the History tab', () => {
     expect(chart()).toHaveAttribute('aria-hidden', 'true');
     const rows = within(screen.getByRole('table', { name: 'What happened in the last 24 hours' })).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/Fix.*Roll back.*shop\/web-1.*Fixed and verified/), expect.stringMatching(/Incident, critical.*Still open/), expect.stringMatching(/Change.*web:1 to web:2/)]);
-    expect(screen.getByRole('link', { name: 'CrashLoopBackOff' })).toHaveAttribute('href', '/incidents?incident=inc%2F1');
+    expect(screen.getByRole('link', { name: 'Keeps crashing' })).toHaveAttribute('href', '/incidents?incident=inc%2F1');
+    expect(screen.getByRole('link', { name: 'Keeps crashing' }).closest('td')).toHaveTextContent(/Keeps crashing CrashLoopBackOff$/);
     expect(document.querySelectorAll('.zq-hist-figures tbody tr')).toHaveLength(96);
     says('1 incident, 1 workload change and 1 fix.');
   });
@@ -241,7 +242,7 @@ describe('the History tab', () => {
     unmount();
     await open({ points: [], incidents: [incident('from-an-alert', 60)] }, fresh);
     expect(chart()).toHaveTextContent('Nothing reported yet');
-    expect(screen.getByRole('link', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Keeps crashing' })).toBeInTheDocument();
   });
 
   it('says that nothing happened only when every list was loaded', async () => {
@@ -278,7 +279,7 @@ describe('the History tab', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(calls()).toBe(10);
     expect(screen.getByRole('alert')).toHaveTextContent('may be incomplete or out of date');
-    expect(screen.getByRole('link', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Keeps crashing' })).toBeInTheDocument();
     window.dispatchEvent(new CustomEvent(REMEDIATION_UPDATE_EVENT, { detail: { cluster_id: 'other' } }));
     await settle();
     expect(calls()).toBe(10);
@@ -293,7 +294,7 @@ describe('the History tab', () => {
     rerender(<MemoryRouter><ClusterHistoryTab cluster={{ ...CLUSTER, cluster_id: 'c2' }} /></MemoryRouter>);
     await settle();
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.queryByText('CrashLoopBackOff')).toBeNull();
+    expect(screen.queryByText('Keeps crashing')).toBeNull();
   });
 
   it('shows six rows, and the rest when asked', async () => {
@@ -314,7 +315,7 @@ describe('the History tab', () => {
       act(() => { svg.dispatchEvent(event); });
       return document.querySelector('.zq-hist-says').textContent;
     };
-    expect(pointTo(700)).toMatch(/^Today, .*: CPU 62%, memory 48%, 0 problems\. CrashLoopBackOff\.$/);
+    expect(pointTo(700)).toMatch(/^Today, .*: CPU 62%, memory 48%, 0 problems\. Keeps crashing\.$/);
     expect(pointTo(450)).toMatch(/: no report\.$/);
     expect(pointTo(100)).toMatch(/: CPU 20%, memory 30%, 0 problems\.$/);
   });

@@ -17,13 +17,15 @@ export interface FixPlanNoteProps {
   plan?: FixPlan | null;
   /** The runbook proposed for the error in place of the built-in fix, when the organization linked one. */
   proposal?: RunbookProposal | null;
+  /** The id of what the fix does, for the button that sends it. */
+  fixId?: string;
 }
 
 /**
  * What is wrong with a pod and what the self-heal button does about it, from the backend's fix plan
  * (backend/app/services/fix_planner.py). When no automatic fix would help, says what a person should do instead.
  */
-export default function FixPlanNote({ plan, proposal = null }: FixPlanNoteProps) {
+export default function FixPlanNote({ plan, proposal = null, fixId }: FixPlanNoteProps) {
   if (!plan) return null;
   const runbook = proposalText(proposal);
   const fixLabel = plan.automatic ? 'What the fix does:' : plan.measuring ? 'No fix yet:' : 'No safe automatic fix:';
@@ -37,7 +39,7 @@ export default function FixPlanNote({ plan, proposal = null }: FixPlanNoteProps)
       </div>
       <div className="zq-fixplan__row">
         <Wrench size={14} aria-hidden="true" className="zq-fixplan__icon" />
-        <span>
+        <span id={fixId}>
           <strong>{fixLabel}</strong> {plan.fix}
         </span>
       </div>

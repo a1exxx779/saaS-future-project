@@ -281,13 +281,13 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
         if (triggerToast) triggerToast(added, "success");
         return { success: true, cluster: data };
       } else {
-        const errorMsg = data.detail || `Registration failed with status ${res.status}`;
-        if (triggerToast) triggerToast(`Validation Error: ${errorMsg}`, "error");
+        const errorMsg = data.detail || `the server answered ${res.status}.`;
+        if (triggerToast) triggerToast(`The cluster wasn’t added: ${errorMsg}`, "error");
         return { success: false, error: errorMsg };
       }
     } catch (err) {
       console.error("Failed to register cluster:", err);
-      const errorMsg = errorText(err) || "Failed to connect to backend API";
+      const errorMsg = errorText(err) || 'The cluster wasn’t added: the server can’t be reached.';
       if (triggerToast) triggerToast(errorMsg, "error");
       return { success: false, error: errorMsg };
     }
@@ -309,7 +309,7 @@ export function useClusters(token: string | null, triggerToast?: TriggerToast | 
       });
       if (res.ok || res.status === 404) {
         setClusters((prev) => prev.filter((c) => clusterKey(c) !== clusterId));
-        if (triggerToast) triggerToast("Cluster disconnected and removed from fleet.", "success");
+        if (triggerToast) triggerToast('The cluster was removed.', "success");
         soundFx.playSuccess();
       } else if (triggerToast) {
         triggerToast(`Couldn't remove the cluster: ${await deleteFailure(res)}.`, "error");

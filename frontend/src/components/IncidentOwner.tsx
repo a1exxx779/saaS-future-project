@@ -8,10 +8,12 @@ export interface IncidentOwnerProps {
   user: UserResponse | null;
   onChanged: () => void;
   triggerToast?: TriggerToast;
+  /** The id of the text that says what the button does. */
+  says?: string;
 }
 
 /** Who has the incident, and for those who may (operators and admins) a button to claim it, take it over or release it. */
-export default function IncidentOwner({ incident, user, onChanged, triggerToast }: IncidentOwnerProps) {
+export default function IncidentOwner({ incident, user, onChanged, triggerToast, says }: IncidentOwnerProps) {
   const [saving, setSaving] = useState(false);
   const owner = incident.assigned_to;
   const mine = Boolean(user && owner === user.email);
@@ -44,6 +46,7 @@ export default function IncidentOwner({ incident, user, onChanged, triggerToast 
           className="btn btn-secondary zq-btn-sm"
           onClick={change}
           disabled={saving}
+          aria-describedby={says}
           aria-label={`${label} the incident on ${incident.pod_name || 'the cluster'}`}
         >
           {label}

@@ -57,7 +57,7 @@ describe('a command in an answer', () => {
   it('that names no workload is not sent, and one can be dismissed', async () => {
     const onDecide = vi.fn();
     render(<CopilotFixCard code="kubectl rollout restart -n shop" onDecide={onDecide} clusters={[]} canSend />);
-    fireEvent.click(screen.getByRole('button', { name: 'Approve and send the fix' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send the fix' }));
     await waitFor(() => expect(onDecide).toHaveBeenLastCalledWith({ state: 'refused', message: "Couldn't tell from the command which workload it changes." }));
     expect(apiFetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -104,13 +104,13 @@ describe('the conversation', () => {
     const at = (view) => <AiChatWindow clusters={[{ cluster_id: 'c-1', name: 'only' }]} user={{ role: 'admin' }} view={view} onViewChange={vi.fn()} />;
     const { rerender } = render(at('open'));
     fireEvent.click(screen.getByRole('button', { name: 'Are any pods failing?' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve and send the fix' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send the fix' }));
     expect(await screen.findByText('Approved. The fix was sent.')).toBeInTheDocument();
     rerender(at('minimized'));
     expect(screen.queryByRole('log')).toBeNull();
     rerender(at('open'));
     expect(screen.getByText('Approved. The fix was sent.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve and send the fix' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send the fix' })).toBeNull();
   });
 });
 
@@ -158,7 +158,8 @@ describe('deciding on a waiting fix', () => {
     apiFetch.mockRejectedValueOnce(new TypeError('network'));
     await act(() => result.current.decide('act-1', 'reject'));
     expect(onChanged).toHaveBeenCalledTimes(1);
-    expect(toast.mock.calls).toEqual([['Decided by someone else.', 'error'], ['Failed to approve action.', 'error'], ['Failed to reject action.', 'error']]);
+    expect(toast.mock.calls).toEqual([['Decided by someone else.', 'error'], ['Couldn’t approve the fix: the server answered 500.', 'error'],
+      ['Couldn’t reject the fix: the server can’t be reached.', 'error']]);
   });
 
   it('can ask for another dry run', async () => {

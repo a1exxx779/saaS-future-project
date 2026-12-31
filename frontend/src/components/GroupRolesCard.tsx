@@ -138,7 +138,7 @@ function RoleChoice({ group, userId, onSaved }: RoleChoiceProps) {
           <button type="button" className="btn btn-primary zq-btn-sm" onClick={save} disabled={busy}>
             {choice === NO_ROLE ? 'Take the role off' : `Give the role ${ROLE_NAMES[choice as Role]}`}
           </button>
-          <button type="button" className="btn btn-secondary zq-btn-sm" disabled={busy} onClick={() => { cancel(); select.current?.focus(); }}>Leave it</button>
+          <button type="button" className="btn btn-secondary zq-btn-sm" disabled={busy} onClick={() => { cancel(); select.current?.focus(); }}>Cancel</button>
         </div>
       )}
     </div>
@@ -183,7 +183,7 @@ export default function GroupRolesCard({ userId, groups, triggerToast, actions }
     { key: 'role', title: 'Role here', sort: 'desc', className: 'zq-table-wide', cell: (g) => <RoleChoice group={g} userId={userId} onSaved={saved} /> },
     {
       key: 'actions', title: 'Actions', cell: (g) => (g.role ? <span className="zq-inc-muted">None while it gives a role</span> : (
-        <div className="zq-row-actions"><ConfirmButton action="Remove" name={`the group ${g.name}`} onConfirm={() => remove(g)} disabled={removing === g.id} /></div>
+        <div className="zq-row-actions"><ConfirmButton action="Remove" name={`the group ${g.name}`} what="Takes the group off this list. It gives no role, so nobody’s role changes." onConfirm={() => remove(g)} disabled={removing === g.id} /></div>
       )),
     },
   ];

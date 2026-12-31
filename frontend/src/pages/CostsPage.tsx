@@ -145,6 +145,7 @@ export default function CostsPage({ clusters, setSelectedCluster, user = null }:
           <div className="zq-panel-title">
             <h2 id="idle-costs-title" className="zq-page-title">Idle costs</h2>
             <p className="zq-section-note">An estimate of what CPU, memory and storage that nothing uses costs each month</p>
+            {(isAdmin || role === 'operator') && <p id="refresh-prices-does" className="zq-section-note">“Refresh prices” looks up the current cloud prices for this estimate. It changes nothing in your clusters.</p>}
           </div>
           <div className="zq-row-wrap">
             {isAdmin && (
@@ -153,7 +154,7 @@ export default function CostsPage({ clusters, setSelectedCluster, user = null }:
               </button>
             )}
             {(isAdmin || role === 'operator') && (
-              <button type="button" className="btn btn-secondary" onClick={() => load(true)} disabled={loading}>
+              <button type="button" className="btn btn-secondary" aria-describedby="refresh-prices-does" onClick={() => load(true)} disabled={loading}>
                 <RefreshCw size={15} aria-hidden="true" /> Refresh prices
               </button>
             )}

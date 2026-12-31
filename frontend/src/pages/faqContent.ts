@@ -84,7 +84,7 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**After that:** a report about every 30 seconds with Helm, every 15 as a script. The cluster’s window shows how often yours really arrive, once there were enough of them.',
       '**Problems:** a crash counts with the next report. A pod that can’t start counts after 2 minutes, or after 15 when Kubernetes gives no reason, as for a large image. A new pod that isn’t ready counts after 5 minutes, later when its own startup check allows more. One that was ready before counts after 2.',
-      '**The agent’s version:** the Clusters page shows it, and which clusters need an update. Open the cluster to see how.',
+      '**The agent’s version:** on the **Clusters** page, press **Show all details** to see it, and which clusters need an update. Open the cluster to see how.',
     ],
   },
   {

@@ -262,7 +262,7 @@ describe('the fix', () => {
     expect(part.getByText('What ZELQORA would do next')).toBeInTheDocument();
     expect(part.getByText(/Approved by bo@example.com/)).toBeInTheDocument();
     expect(part.getByText('Earlier fixes (1)')).toBeInTheDocument();
-    expect(step('The result').getByText('Still open. The last fix: fix failed.')).toBeInTheDocument();
+    expect(step('The result').getByText('Still open. The last fix failed.')).toBeInTheDocument();
     expect(step('The result').getByText('The pod still crashed.')).toBeInTheDocument();
   });
 
@@ -298,10 +298,30 @@ describe('the fix', () => {
 });
 
 describe('the result', () => {
+  it.each([
+    ['COMPLETED', 'Still open. The last fix ran, and ZELQORA checked that it helped.'],
+    ['UNVERIFIED', 'Still open. The last fix ran, but it isn’t confirmed that it helped.'],
+    ['REGRESSED', 'Still open. The last fix helped at first, but the error came back.'],
+    ['REJECTED', 'Still open. The last fix was rejected.'],
+    ['EXPIRED', 'Still open. The last fix expired and never ran.'],
+    ['DISPATCHED', 'Still open. The agent is running a fix now.'],
+    ['PENDING', 'Still open. The fix waits for the agent’s next report.'],
+    ['PULL_REQUEST', 'Still open. The fix waits in Git until somebody merges its pull request.'],
+    ['NEW_STATUS', 'Still open. The last fix: new_status.'],
+  ])('of an open incident whose last fix is %s is a sentence', (status, says) => {
+    show(incident({ fixes: [fix({ status })] }));
+    expect(step('The result').getByText(says)).toBeInTheDocument();
+  });
+
+  it('says that the change came through Git', () => {
+    show(incident({ fixes: [fix({ status: 'PULL_REQUEST', pull_request: { url: 'https://github.com/a/b/pull/1', opened: true, arrived_at: ago(1) } })] }));
+    expect(step('The result').getByText('Still open. The fix came through Git, and ZELQORA checks whether the error is gone.')).toBeInTheDocument();
+  });
+
   it('of an incident that ended says how', () => {
     const { unmount } = show(resolved({ fixes: [fix({ status: 'COMPLETED', completed_at: ago(6), verification_details: 'All pods are ready.' })] }));
     expect(step('The result').getByText('Resolved after 55 min.')).toBeInTheDocument();
-    expect(step('The result').getByText('The last fix: fixed and verified.')).toBeInTheDocument();
+    expect(step('The result').getByText('The last fix ran, and ZELQORA checked that it helped.')).toBeInTheDocument();
     expect(step('The result').getByText('All pods are ready.')).toBeInTheDocument();
     unmount();
     show(resolved());
@@ -338,20 +358,20 @@ describe('the copilot in an incident', () => {
     serve('Do this:\n```bash\nkubectl set resources deployment/web -n shop --limits=memory=384Mi\n```');
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Why is it failing?' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve and send the fix' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send the fix' }));
     expect(await screen.findByText('Approved. The fix was sent.')).toBeInTheDocument();
     expect(calls().filter((c) => c.startsWith('POST') && !c.includes('chat'))).toEqual([
       `POST /api/v1/clusters/c-1/self-heal?pod_name=${POD}&namespace=shop&action=scale_memory`,
     ]);
     expect(onChanged).toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Approve and send the fix' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send the fix' })).toBeNull();
   });
 
   it('does not send a fix for another workload to this cluster', async () => {
     serve('```bash\nkubectl rollout restart deployment/db -n shop\n```');
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Why is it failing?' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve and send the fix' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send the fix' }));
     expect(await screen.findByText(/Couldn't tell which cluster runs db/)).toBeInTheDocument();
     expect(calls().some((c) => c.includes('/self-heal'))).toBe(false);
   });
@@ -361,7 +381,7 @@ describe('the copilot in an incident', () => {
     mount({}, false);
     fireEvent.click(screen.getByRole('button', { name: 'Why is it failing?' }));
     expect(await screen.findByText('An operator or an admin can send it.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve and send the fix' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send the fix' })).toBeNull();
 
     apiFetch.mockResolvedValue(answer({}, 503));
     fireEvent.change(screen.getByRole('textbox', { name: 'Ask about this incident' }), { target: { value: 'And now?' } });

@@ -231,10 +231,9 @@ export default function Header({
             type="button"
             className="header-signin-btn"
             onClick={() => { soundFx.playClick(); onOpenAuthModal?.(); }}
-            title="Sign In to ZELQORA Account"
           >
             <User size={14} />
-            <span>Sign In</span>
+            <span>Sign in</span>
           </button>
         )}
       </div>
