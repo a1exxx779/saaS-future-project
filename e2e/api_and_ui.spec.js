@@ -319,7 +319,8 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await page.locator('.sidebar-item').filter({ hasText: 'CLUSTERS' }).click();
     await expect(page.getByRole('heading', { level: 2, name: 'Clusters' })).toBeVisible();
 
-    // The seeded crash loop's plan is a restart; the button says so
+    // The fix is part of all details. The seeded crash loop's plan is a restart; the button says so
+    await page.getByRole('button', { name: 'Show all details' }).click();
     const selfHealBtn = page.getByRole('button', { name: 'Try a restart' }).first();
     await expect(selfHealBtn).toBeVisible();
     await selfHealBtn.click();

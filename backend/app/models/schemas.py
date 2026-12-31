@@ -306,6 +306,14 @@ class TopIssue(BaseModel):
     runbook_proposal: Optional[dict] = None
 
 
+class WorstIssue(BaseModel):
+    """A critical failure of a cluster whose `top_issue` is a milder one with an automatic fix."""
+
+    pod_name: str
+    namespace: str
+    status: str
+
+
 class ClusterSummary(BaseModel):
     """A cluster in GET /clusters and in the live events: no pods, nodes or namespaces, which load with the cluster."""
 
@@ -320,6 +328,7 @@ class ClusterSummary(BaseModel):
     # How many of them keep crashing or ran out of memory (services/cluster_overview.py).
     critical_pods_count: int = 0
     top_issue: Optional[TopIssue] = None
+    worst_issue: Optional[WorstIssue] = None
     last_checked_at: str
     # The usual time between its agent's reports, measured; None until enough arrived (services/report_rhythm.py).
     report_every_seconds: Optional[int] = None

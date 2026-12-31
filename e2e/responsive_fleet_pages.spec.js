@@ -139,6 +139,13 @@ for (const width of [320, 375, 768]) {
         await expect(page.getByText(shows).first()).toBeVisible();
         await page.waitForLoadState('networkidle');
         expect(await tooWide(page)).toEqual([]);
+        const all = page.getByRole('button', { name: 'Show all details' });
+        await expect(all).toHaveCount(['/pods', '/nodes', '/namespaces', '/resources'].includes(route) ? 1 : 0);
+        if (await all.count()) {
+          await all.click();
+          await expect(page.getByRole('button', { name: 'Show fewer details' })).toBeVisible();
+          expect(await tooWide(page)).toEqual([]);
+        }
       });
     }
 
@@ -160,7 +167,7 @@ for (const width of [320, 375, 768]) {
 
     test('a table row shows each value beside the name of its column', async ({ page }) => {
       await page.goto('/pods');
-      const cell = page.getByRole('cell', { name: 'CreateContainerConfigError' });
+      const cell = page.getByRole('cell', { name: /CreateContainerConfigError/ });
       await expect(cell).toBeInViewport();
       expect(await cell.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"State"');
     });

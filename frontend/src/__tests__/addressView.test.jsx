@@ -92,11 +92,13 @@ describe('a list and its address', () => {
   it('writes what is chosen, starts again at the first page, and says nothing about what is usual', async () => {
     open('/nodes?page=2');
     await screen.findByText('node-50');
+    fireEvent.click(await button('Show all details'));
     fireEvent.click(await button(/^Ready/));
+    fireEvent.click(await button('Show fewer details')); // what was chosen stays
     await at('/nodes?state=ready');
     expect(last('fleet/nodes')).toMatchObject({ state: 'ready' });
     expect(last('fleet/nodes').offset).toBeUndefined();
-    fireEvent.click(await button('Memory'));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Sort by' }), { target: { value: 'memory' } });
     await at('/nodes?state=ready&sort=-memory');
     fireEvent.click(await button(/next|older/i));
     await at('/nodes?state=ready&sort=-memory&page=2');
@@ -107,11 +109,28 @@ describe('a list and its address', () => {
 
   it('leaves a list with one step back, however often it was filtered', async () => {
     open('/runbooks', '/nodes');
+    fireEvent.click(await button('Show all details'));
     fireEvent.click(await button(/^Ready/));
     fireEvent.click(await button('Memory'));
-    await at('/nodes?state=ready&sort=-memory');
+    await at('/nodes?columns=all&state=ready&sort=-memory');
     await back();
     await at('/runbooks');
+  });
+
+  it('keeps all details in the address, on the same page, and nothing else as their name', async () => {
+    open('/nodes?page=2');
+    await screen.findByText('node-50');
+    fireEvent.click(await button('Show all details'));
+    await at('/nodes?page=2&columns=all');
+    expect(screen.getByRole('columnheader', { name: 'Memory' })).toBeInTheDocument();
+    fireEvent.click(await button('Show fewer details'));
+    await at('/nodes?page=2');
+    fireEvent.click(await button('Show all details'));
+    fireEvent.click(await screen.findByRole('link', { name: 'Pods' })); // another page starts with its own few
+    await at('/pods');
+    act(() => go('/nodes?columns=secret'));
+    expect(await button('Show all details')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Memory' })).toBeNull();
   });
 
   it.each(['state=broken&sort=password&page=-2', 'state=%3Cb%3E&sort=--node&page=1e9', 'page=0&sort='])('ignores what no list has (%s)', async (said) => {

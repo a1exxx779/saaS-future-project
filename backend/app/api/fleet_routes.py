@@ -59,6 +59,7 @@ def _state_page(
 @router.get("/failing-pods")
 def list_failing_pods(
     q: str = Query("", max_length=200, description="Text in the cluster, namespace, pod, status or severity."),
+    q_types: list[str] = Query([], max_length=40, description="Statuses that `q` names in other words: they match it too."),
     workload: Optional[str] = Query(None, max_length=253, description="Exact pod or Deployment name."),
     namespace: Optional[str] = Query(None, max_length=253),
     state: Optional[Literal["critical", "warning", "offline"]] = Query(None, description="`offline`: its cluster stopped reporting."),
@@ -72,7 +73,7 @@ def list_failing_pods(
     """The failing pods of every cluster, in the order of the cluster list unless sorted. `counts` has how many are in each
     state, whatever `state` asks for. `GET /clusters/{id}` has their diagnosis."""
     rows = fleet_rows(db, user, "issues", stored_overview)
-    found = filter_failing_pods(rows, q, workload, namespace)
+    found = filter_failing_pods(rows, q, workload, namespace, q_types)
     return _state_page(found, POD_STATES, state, POD_SORTS.get(sort or ""), order, limit, offset)
 
 

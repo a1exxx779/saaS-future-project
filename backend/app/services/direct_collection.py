@@ -94,7 +94,7 @@ def is_direct_cluster(cluster: ClusterDB) -> bool:
 
 def telemetry_json(overview: ClusterOverview) -> str:
     """What is stored in raw_telemetry_json. Never the agent token, which is shown once and stored only as a hash."""
-    return json.dumps(overview.model_dump(exclude={"agent_token", "top_issue", "critical_pods_count"}))
+    return json.dumps(overview.model_dump(exclude={"agent_token", "top_issue", "worst_issue", "critical_pods_count"}))
 
 
 def overview_values(overview: ClusterOverview, collected_at: Optional[str] = None) -> dict[str, Any]:

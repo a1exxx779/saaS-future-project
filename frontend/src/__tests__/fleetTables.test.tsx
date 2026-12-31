@@ -30,6 +30,8 @@ const answer = (items: object[], counts: object, total = items.length) =>
 const cells = async (name: string) =>
   within((await screen.findByRole('cell', { name })).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
 
+const all = () => fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
+
 beforeEach(() => vi.clearAllMocks());
 
 describe('Nodes', () => {
@@ -43,6 +45,8 @@ describe('Nodes', () => {
   it('shows the size as people read it, and says what was not reported', async () => {
     answer(NODES, COUNTS);
     render(<NodesPage {...props} />);
+    expect(await cells('good')).toEqual(['good', 'Ready', 'east', 'worker']);
+    all();
     expect(await cells('good')).toEqual(['good', 'Ready', 'east', 'worker', 'v1.31.2', '3.92', '62.8 GiB']);
     expect(await cells('bad')).toEqual(['bad', 'Not ready', 'east', 'worker', 'Not reported', 'Not reported', 'Not reported']);
   });
@@ -60,6 +64,8 @@ describe('Nodes', () => {
     expect(asked()).toBe('/api/v1/fleet/nodes?sort=state&order=asc&limit=50');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(asked()).toMatch(/offset=50$/));
+    all();
+    expect(asked()).toMatch(/offset=50$/); // the same page, with more columns
     fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
     await waitFor(() => expect(asked()).toBe('/api/v1/fleet/nodes?sort=memory&order=desc&limit=50'));
     fireEvent.click(screen.getByRole('button', { name: 'Memory' }));
@@ -76,6 +82,8 @@ describe('Nodes', () => {
     expect(asked()).toContain('q=zone-b&');
     fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
     expect(props.setSearchQuery).toHaveBeenCalledWith('');
+    expect(screen.queryByRole('button', { name: 'Ready 0' })).toBeNull();
+    all();
     fireEvent.click(screen.getByRole('button', { name: 'Ready 0' }));
     expect(await screen.findByText('No nodes in this state.')).toBeInTheDocument();
   });
@@ -96,8 +104,10 @@ describe('Failing pods', () => {
     Object.assign(navigator, { clipboard: { writeText } });
     answer([pod('api-1'), pod('new-1', { status: 'Pending', state: 'warning', last_reason: null, node_name: null, restart_count: 0 })], COUNTS);
     render(<PodsPage {...props} />);
-    expect(await cells('api-1')).toEqual(['api-1', 'CrashLoopBackOffOOMKilled', 'east', 'shop', 'node-1', '7', ' kubectl describe']);
-    expect((await cells('new-1')).slice(1, 6)).toEqual(['Pending', 'east', 'shop', 'Not known', '0']);
+    expect(await cells('api-1')).toEqual(['api-1', 'CriticalKeeps crashingCrashLoopBackOff, OOMKilled', 'east', 'shop']);
+    all();
+    expect(await cells('api-1')).toEqual(['api-1', 'CriticalKeeps crashingCrashLoopBackOff, OOMKilled', 'east', 'shop', 'node-1', '7', ' kubectl describe']);
+    expect((await cells('new-1')).slice(1, 6)).toEqual(['WarningWaits for a node to run onPending', 'east', 'shop', 'Not known', '0']);
     fireEvent.click(screen.getByRole('button', { name: 'kubectl describe: copy the command for api-1' }));
     expect(writeText).toHaveBeenCalledWith('kubectl describe pod api-1 -n shop');
     expect(await screen.findByText('Copied')).toBeInTheDocument();
@@ -107,6 +117,7 @@ describe('Failing pods', () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     answer([pod('api-1')], COUNTS);
     render(<PodsPage {...props} />);
+    all();
     fireEvent.click(await screen.findByRole('button', { name: /copy the command/ }));
     expect(await screen.findByText('Couldn’t copy')).toBeInTheDocument();
   });
@@ -115,11 +126,26 @@ describe('Failing pods', () => {
     const silent = { cluster_id: 'silent', cluster_name: 'silent', namespace: 'zelqora-agent', pod_name: 'outbound-daemon', state: 'offline', last_reason: null, restart_count: 0 };
     answer([pod('', { ...silent, status: 'Offline' }), pod('', { ...silent, status: 'HeartbeatLost' }), pod('', { ...silent, pod_name: 'k8s-api-server', status: 'Unreachable' })], COUNTS);
     render(<PodsPage {...props} />);
+    all();
     expect(await cells('The cluster stopped reporting')).toEqual(['The cluster stopped reporting', 'No data', 'silentLast report 3 h ago', '', '', '', '']);
     expect(screen.getByRole('cell', { name: 'The cluster’s report is overdue' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'The cluster can’t be reached' })).toBeInTheDocument();
     expect(screen.queryByText(/outbound-daemon|k8s-api-server/)).toBeNull();
     expect(screen.queryByRole('button', { name: /copy/i })).toBeNull();
+  });
+
+  it('finds them by the words it shows', async () => {
+    answer([pod('api-1')], COUNTS);
+    render(<PodsPage {...props} searchQuery="Keeps crashing" />);
+    await screen.findByText('api-1');
+    expect(asked()).toBe('/api/v1/fleet/failing-pods?q=Keeps+crashing&q_types=CrashLoopBackOff&sort=state&order=asc&limit=50');
+  });
+
+  it('offers no more details while nothing is failing', async () => {
+    answer([], { critical: 0, warning: 0, offline: 0 });
+    render(<PodsPage {...props} />);
+    expect(await screen.findByText(/^Nothing is failing/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show all details' })).toBeNull();
   });
 
   it('offers "Cluster offline" only when there is such a cluster', async () => {

@@ -70,6 +70,10 @@ def test_nodes_are_sorted_filtered_and_searched(fleet, query, names):
     ("state=warning", ["web-10"]),
     ("state=offline", ["outbound-daemon", "old-1"]),
     ("state=critical&q=alpha", ["api-1"]),
+    ("sort=pod&q=keeps%20crashing", []),
+    ("sort=pod&q=keeps%20crashing&q_types=CrashLoopBackOff", ["api-1", "old-1"]),  # the page's words for it
+    ("sort=pod&q=web&q_types=CrashLoopBackOff", ["api-1", "old-1", "web-9", "web-10"]),
+    ("sort=pod&q_types=CrashLoopBackOff&limit=2", ["api-1", "old-1"]),  # nothing without a search
 ])
 def test_failing_pods_are_sorted_and_filtered(fleet, query, names):
     assert _names(f"/fleet/failing-pods?{query}") == names

@@ -139,22 +139,25 @@ for (const width of [320, 390]) {
       expect(stops).toBeGreaterThan(3);
     });
 
-    test('three clusters fit where one and a half did, and none can be removed by the first button', async ({ page }) => {
+    test('two clusters fit where one did, the figures are one press away, and nothing here removes a cluster', async ({ page }) => {
       await page.goto('/clusters');
       const rows = page.getByRole('table', { name: 'Clusters' }).locator('tbody tr');
       await expect(rows).toHaveCount(4);
-      expect(Math.max(...await heights(rows))).toBeLessThan(200); // 295 before
+      expect(Math.max(...await heights(rows))).toBeLessThan(140); // 295 with a column under the other, 200 with nine columns
       const cells = rows.first().getByRole('cell');
+      await expect(cells).toHaveCount(4);
+      for (const text of ['Healthy', 'None reported', 'Just now']) await expect(cells.filter({ hasText: text }).first()).toBeVisible();
+      await page.getByRole('button', { name: 'Show all details' }).click();
+      expect(Math.max(...await heights(rows))).toBeLessThan(200);
       for (const text of ['Healthy', 'None reported', '84', '6 of 6', 'AWS EKS', 'Just now', 'v1.24.0']) await expect(cells.filter({ hasText: text }).first()).toBeVisible();
-      const [failing, pods] = await Promise.all([cells.nth(3).boundingBox(), cells.nth(4).boundingBox()]);
+      const [failing, pods] = await Promise.all([cells.nth(4).boundingBox(), cells.nth(5).boundingBox()]);
       expect(pods?.y).toBe(failing?.y); // side by side
       expect(await wide(page)).toBe(width);
 
       const connect = await page.getByRole('button', { name: 'Connect a cluster' }).boundingBox();
-      const removeAll = await page.getByRole('button', { name: 'Remove all (4)' }).boundingBox();
       const table = await page.getByRole('table', { name: 'Clusters' }).boundingBox();
       expect(connect?.y ?? 999).toBeLessThan(table?.y ?? 0);
-      expect(removeAll?.y ?? 0).toBeGreaterThanOrEqual((table?.y ?? 0) + (table?.height ?? 0));
+      await expect(page.getByRole('button', { name: /remove/i })).toHaveCount(0);
     });
   });
 }

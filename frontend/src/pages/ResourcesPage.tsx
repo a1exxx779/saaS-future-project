@@ -73,8 +73,8 @@ function Changes({ clusters }: Pick<ResourcesPageProps, 'clusters'>) {
     { key: 'workload', title: 'Workload', sort: 'asc', cell: (c) => c.pod_name || 'Not recorded' },
     { key: 'namespace', title: 'Namespace', sort: 'asc', cell: (c) => c.namespace || 'Not recorded' },
     { key: 'kind', title: 'What changed', sort: 'asc', cell: changeKind },
-    { key: 'before', title: 'Before', cell: (c) => c.previous_value || <span className="zq-inc-muted">Not recorded</span> },
-    { key: 'after', title: 'After', cell: (c) => c.new_value || c.diff },
+    { key: 'before', title: 'Before', more: true, cell: (c) => c.previous_value || <span className="zq-inc-muted">Not recorded</span> },
+    { key: 'after', title: 'After', more: true, cell: (c) => c.new_value || c.diff },
     { key: 'when', title: 'When', sort: 'desc', cell: (c) => formatTime(c.ts) },
   ];
   return (

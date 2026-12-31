@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Check, RefreshCw, Zap } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import type { FleetCluster } from '../hooks/useClusters';
@@ -25,10 +25,11 @@ export interface ClusterQuickFixProps {
   triggerToast?: TriggerToast;
 }
 
-/** Sends the automatic fix planned for a cluster's failing pod. Nothing without one: the cluster says what to do. */
+/** The automatic fix planned for a cluster's failing pod: what it does, and the button that sends it. Nothing without one: the cluster says what to do. */
 export default function ClusterQuickFix({ cluster, issue, triggerToast }: ClusterQuickFixProps) {
   // A fix was sent. It doesn't make the cluster healthy: the next report shows whether it worked.
   const [step, setStep] = useState<'ready' | 'sending' | 'sent' | 'waiting'>('ready');
+  const says = useId();
   const fix = classifyRemediationAction(issue);
   if (!fix.action) return null;
 
@@ -64,15 +65,18 @@ export default function ClusterQuickFix({ cluster, issue, triggerToast }: Cluste
 
   const Icon = step === 'sending' ? RefreshCw : step === 'sent' ? Check : Zap;
   return (
+    <>
+    <div className="zq-inc-muted" id={says}>Fix for {issue.namespace || 'default'}/{issue.pod_name}: {fix.description}</div>
     <button
       type="button"
       className="btn btn-secondary zq-btn-sm zq-table-fix"
+      aria-describedby={says}
       onClick={send}
       disabled={step === 'sending' || step === 'sent'}
-      title={`${issue.pod_name}: ${fix.description}`}
     >
       <Icon size={12} className={step === 'sending' ? 'spin' : undefined} aria-hidden="true" />
       {{ ready: fix.label, sending: 'Sending…', sent: 'Fix sent', waiting: 'Waiting for approval' }[step]}
     </button>
+    </>
   );
 }

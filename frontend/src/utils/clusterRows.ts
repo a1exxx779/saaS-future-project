@@ -1,12 +1,14 @@
-import { isSilentAgent } from './attention';
+import { CRITICAL_PODS, isSilentAgent } from './attention';
 import type { ClusterHealth } from './clusterHealth';
 import { lastReportAt } from './clusterState';
 import { mapCluster } from './fleetMap';
 import type { MapCluster } from './fleetMap';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { AgentUpdate, TopIssue } from '../types/api';
+import { problemWords } from './problemWords';
 import { compareWords, sortRows } from './sortRows';
 import type { SortValue } from './sortRows';
+import { count } from './words';
 
 /** A cluster as its row shows it. Null: not known, as it never reported or stopped. */
 export interface ClusterRow extends Pick<MapCluster, 'id' | 'name' | 'health' | 'label'> {
@@ -16,8 +18,12 @@ export interface ClusterRow extends Pick<MapCluster, 'id' | 'name' | 'health' | 
   nodes: number | null;
   pods: number | null;
   failing: number | null;
-  /** What is wrong, in a few words; empty when nothing is. */
+  /** The worst that is known to be wrong, in plain words; empty when nothing is. */
   problem: string;
+  /** The Kubernetes term for it, when the words are others. */
+  term?: string;
+  /** Where that is, and what else is wrong; empty when there is nothing to add. */
+  detail: string;
   /** The failing pod behind it, the one a fix is offered for. */
   issue: TopIssue | null;
   /** In milliseconds. */
@@ -30,16 +36,32 @@ export interface ClusterRow extends Pick<MapCluster, 'id' | 'name' | 'health' | 
 
 const WORST_FIRST: ClusterHealth[] = ['critical', 'offline', 'warning', 'healthy'];
 
+/** What is wrong, the worst first. The server's `top_issue` is the failing pod a fix is offered for, which may be a milder one. */
+function problemOf(cluster: FleetCluster, { health, label, note, nodes, ready, failing }: MapCluster, issue: TopIssue | null): Pick<ClusterRow, 'problem' | 'term' | 'detail'> {
+  if (label === 'No report yet') return { problem: 'Waits for its first report', detail: '' };
+  if (label === 'Offline') return { problem: 'Stopped reporting', detail: '' };
+  if (health === 'offline') return { problem: note, detail: '' };
+  const down = ready < nodes ? `${nodes - ready} of ${nodes} nodes not ready` : '';
+  if (note === 'Unreachable' || note === 'Report overdue') return { problem: note, detail: down };
+  if (!failing) return { problem: down || (note === 'Healthy' ? '' : note), detail: '' };
+  const worst = (issue && cluster.worst_issue) || issue;
+  const failures = count(failing, 'failure', 'failures');
+  if (!worst) return { problem: down || failures, detail: down && `Also ${failures}` };
+  if (down && !CRITICAL_PODS.includes(worst.status)) return { problem: down, detail: `Also ${failures}` };
+  const { title: problem, term } = problemWords(worst.status);
+  return { problem, term, detail: [`${worst.namespace}/${worst.pod_name}${failing > 1 ? `, and ${failing - 1} more` : ''}`, down].filter(Boolean).join('. ') };
+}
+
 export function clusterRow(cluster: FleetCluster): ClusterRow {
-  const { id, name, health, label, note, nodes, ready, pods, failing } = mapCluster(cluster);
+  const mapped = mapCluster(cluster);
+  const { id, name, health, label, nodes, ready, pods, failing } = mapped;
   const unknown = label === 'No report yet';
   const offline = label === 'Offline';
   const top = cluster.top_issue || null;
   // For a silent agent or an unreachable cluster the server puts an entry of its own there. It isn't a pod.
   const issue = top && failing > 0 && !isSilentAgent(top) && top.status !== 'Unreachable' ? top : null;
-  const problem = unknown ? 'Waits for its first report' : offline ? 'Stopped reporting' : issue ? issue.status : note === 'Healthy' ? '' : note;
   return {
-    id, name, health, label, cluster, problem, issue,
+    id, name, health, label, cluster, issue, ...problemOf(cluster, mapped, issue),
     provider: cluster.provider,
     ready: unknown ? null : ready,
     nodes: unknown ? null : nodes,

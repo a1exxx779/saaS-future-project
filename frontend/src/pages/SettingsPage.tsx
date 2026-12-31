@@ -4,6 +4,7 @@ import ObservabilityCard from '../components/ObservabilityCard';
 import OldDataCard from '../components/OldDataCard';
 import PagePanel from '../components/PagePanel';
 import PasswordCard from '../components/PasswordCard';
+import RemoveClustersCard from '../components/RemoveClustersCard';
 import useSystemStatus from '../hooks/useSystemStatus';
 import type { TriggerToast } from '../hooks/useToast';
 import { hasRole, ROLE_NAMES } from '../utils/roles';
@@ -15,11 +16,13 @@ export interface SettingsPageProps {
   user?: { email?: string; full_name?: string | null; role?: string; org_id?: string } | null;
   onSessionRenewed?: (token: string) => void;
   onOpenGitOps?: () => void;
+  clusterCount?: number;
+  onRemoveAllClusters?: () => Promise<void>;
   triggerToast?: TriggerToast;
 }
 
 /** Your own account first, then what an admin sets for the whole organization. */
-export default function SettingsPage({ user = null, onSessionRenewed, onOpenGitOps, triggerToast }: SettingsPageProps) {
+export default function SettingsPage({ user = null, onSessionRenewed, onOpenGitOps, clusterCount = 0, onRemoveAllClusters, triggerToast }: SettingsPageProps) {
   const { version } = useSystemStatus();
   const isAdmin = hasRole(user, 'admin');
   const role = (user?.role || '').toLowerCase() as Role;
@@ -53,6 +56,7 @@ export default function SettingsPage({ user = null, onSessionRenewed, onOpenGitO
           <button type="button" className="btn btn-secondary" onClick={onOpenGitOps}>Open GitOps Drift</button>
         </PagePanel>
         <OldDataCard canDelete={isAdmin} triggerToast={triggerToast} />
+        {isAdmin && onRemoveAllClusters && <RemoveClustersCard clusterCount={clusterCount} onRemoveAll={onRemoveAllClusters} />}
         <PagePanel title="Agent tokens" note="Every cluster has its own token, made when it is connected. ZELQORA keeps only a hash of it. To replace one, open the cluster on the Clusters page and choose Agent and token." />
       </div>
     </div>

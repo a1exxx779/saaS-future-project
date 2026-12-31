@@ -1,6 +1,6 @@
 // v5 item 27: a failed job and an almost full volume are problems too, but they aren't pods.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../api/client', async (importOriginal) => ({ ...(await importOriginal()), apiFetch: vi.fn() }));
 vi.mock('../utils/audioFx', () => ({ soundFx: new Proxy({}, { get: () => () => {} }) }));
@@ -73,9 +73,10 @@ it('the list of what fails names jobs and volumes, without a node or restarts', 
   render(<PodsPage clusters={[{ cluster_id: 'east', name: 'east', problematic_pods_count: 3 }]} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()} />);
   expect(await screen.findByRole('heading', { name: 'What is failing' })).toBeInTheDocument();
   await screen.findByText('migrate');
+  fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
   const cells = (name) => [...screen.getByText(name).closest('tr').cells].map((c) => c.textContent);
-  expect(cells('migrate')).toEqual(['migrateJob', 'JobFailedError (exit code 1)', 'east', 'shop', '', '', ' kubectl describe']);
-  expect(cells('data-db-0').slice(0, 2)).toEqual(['data-db-0Volume', 'VolumeAlmostFull93% full']);
+  expect(cells('migrate')).toEqual(['migrateJob', 'WarningJob failedError (exit code 1)', 'east', 'shop', '', '', ' kubectl describe']);
+  expect(cells('data-db-0').slice(0, 2)).toEqual(['data-db-0Volume', 'WarningVolume almost full93% full']);
   expect(cells('web-1').slice(3, 6)).toEqual(['shop', 'Not known', '4']);
 });
 

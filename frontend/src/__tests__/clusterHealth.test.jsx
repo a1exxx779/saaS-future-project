@@ -43,6 +43,7 @@ describe('a cluster with 3 failing pods', () => {
     ['3D view', FleetMap],
   ])('counts as a warning, not as critical, in the %s', (_, View) => {
     render(<View clusters={fleet} onSelectCluster={() => {}} />);
+    if (View === Table) fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
     const text = document.body.textContent;
     expect(text).toMatch(/Critical[^0-9]*1(?!\d)/i);
     expect(text).toMatch(/Warning[^0-9]*1(?!\d)/i);
@@ -50,6 +51,7 @@ describe('a cluster with 3 failing pods', () => {
 
   it('is under Warning, not Critical, in the table filters', () => {
     render(<Table clusters={fleet} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
     fireEvent.click(screen.getByRole('button', { name: /critical/i }));
     expect(screen.queryByText('three-failing')).toBeNull();
     expect(screen.getByText('five-failing')).toBeInTheDocument();

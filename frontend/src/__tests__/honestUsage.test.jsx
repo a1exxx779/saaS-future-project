@@ -1,7 +1,7 @@
 // Issue #75, item 26 part E: usage that wasn't measured shows as "Not measured", never as an invented figure.
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import HealthMatrix from '../components/HealthMatrix';
 import NamespacesPage from '../pages/NamespacesPage';
 import { ClusterNamespacesTab } from '../components/cluster-detail/ClusterDetailTabs';
@@ -48,6 +48,8 @@ describe('namespace views', () => {
     reported({ ...UNMEASURED, cpu_request_cores: 0, memory_request_mb: 0 });
     render(<NamespacesPage clusters={[{ cluster_id: 'c1', name: 'c1' }]} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()} />);
     const row = (await screen.findByRole('cell', { name: 'shop' })).closest('tr');
+    expect([...row.cells].slice(2).map((c) => c.textContent)).toEqual(['Not measured', 'Not measured']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
     expect([...row.cells].slice(2).map((c) => c.textContent)).toEqual(['31 without requests', 'Not measured', 'None', 'Not measured', 'None']);
   });
 
@@ -56,6 +58,7 @@ describe('namespace views', () => {
     render(<NamespacesPage clusters={[{ cluster_id: 'c1', name: 'c1' }]} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()} />);
     const bars = (name) => [...screen.getByRole('cell', { name }).closest('tr').querySelectorAll('.zq-bar rect')].map((bar) => Math.round(parseFloat(bar.getAttribute('width'))));
     await screen.findByRole('cell', { name: 'web' });
+    fireEvent.click(screen.getByRole('button', { name: 'Show all details' }));
     expect([bars('web'), bars('shop'), bars('free')]).toEqual([[20, 29], [], [29]]);
   });
 

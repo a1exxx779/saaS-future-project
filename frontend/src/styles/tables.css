@@ -31,6 +31,19 @@
   display: none;
 }
 
+/* How the table is shown: its order on a small screen, and all of its columns. */
+.zq-table-look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.zq-table-all {
+  padding: 5px 12px;
+  font-size: var(--text-xs);
+}
+
 /* What the table is about, chosen beside its title. */
 .zq-table-pick {
   display: flex;
@@ -49,11 +62,6 @@
 
 .zq-cols--panels {
   gap: var(--space-5);
-}
-
-.zq-table-remove {
-  border-color: var(--status-critical-border);
-  color: var(--status-critical-fg);
 }
 
 .zq-table th {
@@ -199,7 +207,7 @@
   font-weight: 600;
 }
 
-/* The Clusters table has ten columns: on a laptop too, their titles take two lines and stand closer. */
+/* With all details the Clusters table has nine columns: on a laptop too, their titles take two lines and stand closer. */
 @media (max-width: 1599.98px) {
   .zq-table:has(th:nth-child(9)) th,
   .zq-table:has(th:nth-child(9)) td {
@@ -228,6 +236,12 @@
   .zq-table:has(th:nth-child(9)) .zq-table-fix {
     white-space: normal;
     overflow-wrap: normal;
+  }
+}
+
+@media (min-width: 1024px) {
+  .zq-table:has(th:nth-child(9)) td[data-label="State"] {
+    min-width: 112px;
   }
 }
 
@@ -351,9 +365,8 @@
     grid-column: 1 / -1;
   }
 
-  /* A badge beside the name and a bin need no title. */
-  .zq-table--short td[data-label="State"]:not(.zq-cell-12)::before,
-  .zq-table--short td[data-label="Remove"]::before {
+  /* A badge beside the name needs no title. */
+  .zq-table--short td[data-label="State"]:not(.zq-cell-12)::before {
     content: none;
   }
 
@@ -368,13 +381,5 @@
     grid-template-columns: 64px minmax(0, 1fr);
     align-items: baseline;
     gap: 8px;
-  }
-
-  /* In the free place beside the figures. */
-  .zq-table--short .zq-cell-end[data-label] {
-    grid-row: 3;
-    grid-column: 11 / -1;
-    justify-self: end;
-    padding: 0;
   }
 }

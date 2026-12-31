@@ -54,6 +54,7 @@ from app.services.cluster_overview import (
     summarize,
     top_issue,
     with_critical_count,
+    worst_issue,
 )
 from app.services.connected_repositories import remove_cluster_from_repositories
 from app.services.direct_collection import (
@@ -392,6 +393,7 @@ def register_cluster(
     if new_cluster.is_mock or is_direct_cluster(new_cluster):
         store_overview(new_cluster, overview, None if new_cluster.is_mock else datetime.now(timezone.utc).isoformat())
     overview.top_issue = top_issue(with_critical_count(overview))
+    overview.worst_issue = worst_issue(overview, overview.top_issue)
 
     db.commit()
     response_cache.invalidate_cluster(new_id, user.org_id)
