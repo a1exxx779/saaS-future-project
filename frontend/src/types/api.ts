@@ -243,6 +243,8 @@ export interface ClusterSummary {
   ready_nodes: number;
   total_pods: number;
   problematic_pods_count: number;
+  /** How many of them keep crashing or ran out of memory: one makes the cluster critical. */
+  critical_pods_count?: number;
   top_issue?: TopIssue | null;
   last_checked_at: string;
   /** The usual time between its agent's reports, measured by the server; null until enough of them arrived. */

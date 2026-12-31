@@ -115,15 +115,15 @@ export const FAQ_DATA: FaqEntry[] = [
   {
     id: 'overview-attention',
     category: 'getting-started',
-    question: 'What does “Needs attention” on the Overview show?',
-    tags: ['overview', 'attention', 'urgent', 'dashboard', 'first', 'freshness'],
+    question: 'What does the headline on the Overview say?',
+    tags: ['overview', 'headline', 'attention', 'urgent', 'dashboard', 'first', 'freshness'],
     answer:
-      'Everything that needs somebody, the most urgent first. A failure, its open incident and the fix proposed for it are one entry.',
+      'How many problems need somebody. They are listed below it, the most urgent first, and the bright button opens the first one. A failure, its open incident and the fix proposed for it count as one problem.',
     bulletPoints: [
       '**First:** fixes that wait for approval, then critical problems, clusters without current data, and warnings.',
       '**Clusters too:** one that stopped reporting, never reported, or has a node that isn’t ready is listed as well.',
-      '**“Nothing right now”** appears only when every list loaded and every cluster is healthy.',
-      '**How fresh it is:** each cluster below shows when it last reported.',
+      '**“Nothing needs you now”** appears only when every list loaded, every cluster is healthy and every report is recent. Otherwise the headline says which clusters don’t report, or that it can’t tell.',
+      '**The clusters below:** each has the color of its worst problem. One that stopped reporting says when it last did.',
     ],
   },
   {
@@ -158,15 +158,15 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'getting-started',
     question: 'What do the cluster colors mean?',
     tags: ['status', 'colors', 'health', 'warning', 'critical', 'healthy', 'offline', 'green', 'amber', 'red', 'grey'],
-    answer: 'The color comes from the number of failures in the agent’s latest report, and from how long ago that report came. A failure is a failing pod, a failed job or a volume that is almost full:',
+    answer: 'A cluster has the color of its worst problem in the agent’s latest report, on every page. How long ago that report came counts too. A failure is a failing pod, a failed job or a volume that is almost full:',
     bulletPoints: [
       '**Healthy (green):** nothing is failing.',
-      '**Warning (amber):** 1 to 3 failures, or no report for more than 45 seconds.',
-      '**Critical (red):** 4 or more failures.',
+      '**Warning (amber):** 1 to 3 failures of another kind, or no report for more than 45 seconds.',
+      '**Critical (red):** a pod keeps crashing or ran out of memory, a node isn’t ready, or there are 4 or more failures.',
       '**Offline (grey):** no report for 90 seconds or more.',
       '**No report yet (grey, on the Overview):** the cluster was added, but its agent has never reported.',
     ],
-    tip: 'A node that isn’t ready shows in the cluster’s node count and on the Nodes page. By itself it doesn’t change the color, but the Overview’s summary counts the cluster as critical.',
+    tip: 'On the Overview an open incident counts too, also one that came from another tool, such as Alertmanager.',
   },
 
   // SECURITY

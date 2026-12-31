@@ -24,6 +24,7 @@ import { useSession, OIDC_CALLBACK_PATH, SAML_CALLBACK_PATH } from './hooks/useS
 import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
 import { isSearchable, pagePath, pageTitle } from './navigation';
+import { clusterState } from './utils/clusterState';
 import { hasRole } from './utils/roles';
 import { soundFx } from './utils/audioFx';
 import type { CopilotView } from './utils/copilotView';
@@ -65,7 +66,7 @@ function RouteFallback() {
 }
 
 const matchesSearch = (c: FleetCluster, query: string): boolean =>
-  [c.name, c.provider, c.overall_status].some((field) => String(field || '').toLowerCase().includes(query));
+  [c.name, c.provider, c.overall_status, clusterState(c).label].some((field) => String(field || '').toLowerCase().includes(query));
 
 /**
  * The app shell: navigation, header, the page for the URL, and the dialogs. Its state lives in hooks, each owning
@@ -167,7 +168,6 @@ export default function App() {
       loadError={loadError}
       onRetry={fetchClusters}
       setSelectedCluster={setSelectedCluster}
-      onNavigate={(page) => navigateToTab(page)}
       onConnectCluster={() => dialogs.open('addCluster')}
       onAddDemo={async () => {
         const { success } = await handleAddCluster(DEMO_CLUSTER);

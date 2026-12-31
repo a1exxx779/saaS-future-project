@@ -239,10 +239,10 @@ describe('the time of the last report', () => {
     expect(row).not.toHaveTextContent('Just now');
     unmount();
 
-    show(<><AttentionPanel clusters={[OVERDUE]} clusterCount={1} searchQuery="" userEmail="" onOpenCluster={vi.fn()} /><ClusterStates clusters={[OVERDUE]} searchQuery="" onOpenCluster={vi.fn()} /></>);
+    show(<><AttentionPanel clusters={[OVERDUE]} clusterCount={1} searchQuery="" userEmail="" onOpenCluster={vi.fn()}>{(rows) => <ClusterStates clusters={[OVERDUE]} rows={rows} searchQuery="" onOpenCluster={vi.fn()} />}</AttentionPanel></>);
     expect(await screen.findByText('Report overdue')).toBeInTheDocument();
-    expect(screen.getByText('Last report about a minute ago')).toBeInTheDocument();
-    expect(screen.getByText('Reported about a minute ago')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'late is late with its report' })).toBeInTheDocument();
+    expect(screen.getAllByText('Last report about a minute ago')).toHaveLength(2); // in the list and on its tile
     expect(document.body.textContent).not.toMatch(/less than a minute|in the last minute/);
   });
 

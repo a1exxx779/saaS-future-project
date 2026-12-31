@@ -51,6 +51,14 @@ describe('namespace views', () => {
     expect([...row.cells].slice(2).map((c) => c.textContent)).toEqual(['31 without requests', 'Not measured', 'None', 'Not measured', 'None']);
   });
 
+  it('the namespaces page draws how much of the request is used, and nothing where one of the two is missing', async () => {
+    reported(MEASURED, UNMEASURED, { ...MEASURED, namespace: 'free', cpu_request_cores: 0 });
+    render(<NamespacesPage clusters={[{ cluster_id: 'c1', name: 'c1' }]} searchQuery="" setSearchQuery={vi.fn()} setSelectedCluster={vi.fn()} />);
+    const bars = (name) => [...screen.getByRole('cell', { name }).closest('tr').querySelectorAll('.zq-bar rect')].map((bar) => Math.round(parseFloat(bar.getAttribute('width'))));
+    await screen.findByRole('cell', { name: 'web' });
+    expect([bars('web'), bars('shop'), bars('free')]).toEqual([[20, 29], [], [29]]);
+  });
+
   it('the top consumers list only measured namespaces, highest first', async () => {
     const busy = { ...MEASURED, namespace: 'busy', cpu_usage_cores: 1.5 };
     reported(busy, MEASURED, UNMEASURED); // the order the server gives for sort=cpu

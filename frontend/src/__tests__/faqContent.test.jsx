@@ -3,6 +3,8 @@
 // a change there fails here until the answer is updated.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { CRITICAL_PODS } from '../utils/attention';
+import { problemWords } from '../utils/problemWords';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 
@@ -49,6 +51,11 @@ describe('FAQ answers match the code', () => {
     const limit = number(repoFile('backend/app/agent/push_agent.py'), /"Critical" if len\(issues\) > (\d+)/);
     expect(text('health-colors')).toContain(`1 to ${limit} failures`);
     expect(text('health-colors')).toContain(`${limit + 1} or more failures`);
+    // These two make it critical by themselves, on the server and here.
+    const critical = /CRITICAL_STATUSES = \((.*)\)/.exec(repoFile('backend/app/services/cluster_overview.py'))[1].match(/\w+/g);
+    expect(critical).toEqual(CRITICAL_PODS);
+    expect(critical.map((status) => problemWords(status).title)).toEqual(['Keeps crashing', 'Ran out of memory']);
+    expect(text('health-colors')).toContain('keeps crashing or ran out of memory');
   });
 
   it('how often the agent reports, and how much of a log it sends', () => {

@@ -33,6 +33,8 @@ function serve(overrides = {}) {
     'GET /api/v1/auth/me': () => json(USER),
     'POST /api/v1/auth/stream-token': () => json({ stream_token: 'st' }),
     'POST /api/v1/auth/logout': () => json({ status: 'ok' }),
+    'GET /api/v1/incidents/summary?status=ACTIVE': () => json({ open: 0 }),
+    'GET /api/v1/fleet/failing-pods?limit=50': () => json({ total: 0, items: [] }),
     ...overrides,
   };
   fetchImpl = vi.fn(async (url, init = {}) => {
@@ -56,7 +58,7 @@ function Location() {
 const mount = (entry = '/') => render(<MemoryRouter initialEntries={[entry]}><App /><Location /></MemoryRouter>);
 const location = () => screen.getByTestId('location').textContent;
 const signInScreen = () => screen.getByRole('heading', { name: 'Sign in to ZELQORA' });
-const statCard = (title) => screen.getByText(title, { selector: '.stat-title' }).closest('[role="button"]');
+const loaded = () => screen.findByText('On 2 of your 3 clusters. The other one is healthy.');
 
 describe('App', () => {
   beforeEach(() => {
@@ -74,31 +76,15 @@ describe('App', () => {
   describe('signed in', () => {
     beforeEach(signIn);
 
-    it('summarises the fleet on the overview', async () => {
+    it('starts with whether something needs you, and opens the most urgent of it', async () => {
       mount();
-      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
-      expect(within(statCard('Healthy')).getByText('1')).toBeInTheDocument();
-      expect(within(statCard('Warning')).getByText('1')).toBeInTheDocument();
-      expect(within(statCard('Critical')).getByText('1')).toBeInTheDocument();
-      expect(within(statCard('Fleet health')).getByText('33%')).toBeInTheDocument();
-      expect(within(statCard('Fleet health')).getByText('1 of 3 clusters healthy')).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: '2 problems need you' })).toBeInTheDocument();
+      await loaded();
       expect(called('GET', '/api/v1/auth/me')).toBe(true);
-    });
-
-    it('opens the page a stat card points to, from the keyboard too', async () => {
-      mount();
-      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
-      statCard('Critical').focus();
-      fireEvent.keyDown(statCard('Critical'), { key: 'Enter' });
-      await waitFor(() => expect(location()).toBe('/incidents'));
-      await waitFor(() => expect(screen.queryByText('1 of 3 clusters healthy')).toBeNull()); // once the page has loaded
-    });
-
-    it('opens the report behind the fleet health from its card', async () => {
-      mount();
-      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
-      fireEvent.keyDown(statCard('Fleet health'), { key: ' ' });
-      await waitFor(() => expect(location()).toBe('/reports'));
+      const tiles = within(screen.getByRole('region', { name: 'Clusters' })).getAllByRole('button').map((tile) => tile.textContent);
+      expect(tiles).toEqual(['edge-apCritical1 problem', 'staging-usWarning1 problem', 'prod-euHealthy']);
+      fireEvent.click(screen.getByRole('button', { name: /^Start with the most urgent/ }));
+      expect(await screen.findByRole('dialog', { name: /edge-ap/ })).toBeInTheDocument();
     });
 
     it('opens a deep link to a page, and the sidebar moves between pages', async () => {
@@ -159,7 +145,7 @@ describe('App', () => {
 
     it('goes to a page and to a cluster with Ctrl+K', async () => {
       mount();
-      await waitFor(() => expect(within(statCard('Clusters')).getByText('3')).toBeInTheDocument());
+      await loaded();
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
       const field = await screen.findByRole('combobox', { name: 'Page, cluster or action' });
       expect(field).toHaveFocus();

@@ -18,6 +18,7 @@ from app.core.cache import response_cache
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB
 from app.main import app
+from app.services.cluster_overview import live_cluster_data, overview_from_telemetry
 from tests.db_cleanup import ensure_orgs, purge_clusters
 from tests.test_v4_clusters_pagination import _new_org, _sign_in_as
 
@@ -157,6 +158,25 @@ def test_a_healthy_cluster_lists_no_failing_pod(org):
     assert _get("/clusters")[0]["top_issue"] is None
 
 
+def test_a_cluster_counts_its_critical_failures(org):
+    """One pod that keeps crashing or ran out of memory makes its cluster critical in the website (issue #243, item 2)."""
+    crashing = {**NOT_FIXABLE, "pod_name": "web-1", "status": "CrashLoopBackOff"}
+    cid = org(_telemetry(issues=[NOT_FIXABLE, FIXABLE, crashing]))
+    [listed] = _get("/clusters")
+    assert (listed["critical_pods_count"], listed["problematic_pods_count"], listed["overall_status"]) == (2, 2, "Warning")
+    assert _get(f"/clusters/{cid}")["critical_pods_count"] == 2
+    with SessionLocal() as db:
+        overview = overview_from_telemetry(db.get(ClusterDB, cid), _telemetry(issues=[crashing]), None)
+    assert live_cluster_data(overview)["critical_pods_count"] == 1
+    # The same pods the failing pods' list calls critical.
+    assert _get("/fleet/failing-pods")["counts"]["critical"] == 2
+
+
+def test_a_cluster_with_other_failures_has_no_critical_ones(org):
+    org(_telemetry(issues=[NOT_FIXABLE]))
+    assert _get("/clusters")[0]["critical_pods_count"] == 0
+
+
 def test_a_long_error_message_doesnt_grow_the_list(org):
     org(_telemetry(issues=[{**NOT_FIXABLE, "status": "Strange", "message": "x" * 50_000, "last_reason": "y" * 50_000}]))
     res = client.get("/api/v1/clusters")
@@ -204,6 +224,7 @@ def test_a_new_demo_cluster_comes_with_the_failing_pod_its_card_shows(org):
         assert bool(created["top_issue"]) == bool(created["issues"])
         if created["issues"]:
             assert created["top_issue"]["fix_plan"]
+        assert created["critical_pods_count"] == sum(i["status"] in ("CrashLoopBackOff", "OOMKilled") for i in created["issues"])
         with SessionLocal() as db:
             assert "top_issue" not in json.loads(db.get(ClusterDB, created["cluster_id"]).raw_telemetry_json)
     finally:

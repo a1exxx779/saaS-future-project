@@ -850,13 +850,6 @@ li:has([data-row]:focus-visible) {
   color: var(--color-white);
 }
 
-/* Top Stats Cards Grid */
-.stats-banner {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr) 1.5fr;
-  gap: 16px;
-}
-
 /* Notification toast */
 .app-toast {
   position: fixed;
@@ -887,32 +880,11 @@ li:has([data-row]:focus-visible) {
   .main-content {
     padding: 20px 20px 40px 20px;
   }
-
-  .stats-banner {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .stat-card-health {
-    grid-column: span 2;
-  }
 }
 
 @media (max-width: 767.98px) {
   .main-content {
     padding: 14px 12px 32px 12px;
-  }
-
-  .stats-banner {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .stat-card {
-    padding: 14px;
-  }
-
-  .stat-card-health {
-    grid-column: 1 / -1;
   }
 
   .app-toast {
@@ -923,79 +895,60 @@ li:has([data-row]:focus-visible) {
   }
 }
 
-.stat-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 18px 20px;
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.stat-card:hover {
-  border-color: var(--accent-line);
-}
-
-.stat-card-health {
+/* Overview: the answer first, with the one main button beside it */
+.zq-now {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 16px 24px;
+  margin-bottom: 20px;
 }
 
-.stat-title {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  font-weight: 500;
+.zq-now:last-child {
+  margin-bottom: 0;
 }
 
-.stat-value {
-  font-size: var(--text-3xl);
-  font-weight: 600;
+.zq-now-words {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.zq-now-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
   font-family: var(--font-heading);
-  line-height: 1.15;
-  margin: 4px 0;
-  color: var(--text-secondary);
-}
-
-.stat-value-sm {
   font-size: var(--text-2xl);
-}
-
-.stat-note {
-  font-size: var(--text-2xs);
-  color: var(--text-secondary);
-}
-
-.stat-value.is-total {
+  font-weight: 600;
+  line-height: 1.2;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
-.stat-value.is-healthy,
-.stat-ring.is-healthy {
+.zq-now-title svg {
+  flex-shrink: 0;
   color: var(--status-healthy);
 }
 
-.stat-value.is-warning,
-.stat-ring.is-warning {
-  color: var(--status-warning);
+.zq-now-lead {
+  margin: 6px 0 0;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
-.stat-value.is-critical,
-.stat-ring.is-critical {
-  color: var(--status-critical);
+.zq-now-lead a {
+  color: var(--accent);
 }
 
-.stat-ring {
-  flex-shrink: 0;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3.5;
-  color: transparent;
-}
-
-.stat-ring-track {
-  stroke: rgba(var(--rgb-white), 0.1);
+/* Also empty, while it isn't known what it opens: it keeps its place. */
+.zq-now-first {
+  justify-content: center;
+  min-width: 240px;
+  min-height: 44px;
+  text-decoration: none;
 }
 
 /* Overview: what needs attention, one row per problem */
@@ -1010,27 +963,6 @@ li:has([data-row]:focus-visible) {
 
 .zq-attn-head .zq-page-title {
   margin: 0;
-}
-
-.zq-attn-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-sm);
-}
-
-.zq-attn-counts a {
-  display: inline-block;
-  padding: 4px 0;
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.zq-attn-counts a:hover {
-  text-decoration: underline;
 }
 
 .zq-attn-list {
@@ -1099,9 +1031,16 @@ li:has([data-row]:focus-visible) {
   z-index: 1;
 }
 
+.zq-attn-term {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .zq-attn-where,
 .zq-attn-when {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
@@ -1112,24 +1051,6 @@ li:has([data-row]:focus-visible) {
 
 .zq-attn-when:last-child {
   grid-column: 3 / -1;
-}
-
-.zq-attn-calm {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-}
-
-.zq-attn-calm svg {
-  flex-shrink: 0;
-  color: var(--status-healthy);
-}
-
-.zq-attn-calm strong {
-  color: var(--text-primary);
 }
 
 .zq-overview-error {
@@ -1164,7 +1085,7 @@ li:has([data-row]:focus-visible) {
   background: rgba(var(--rgb-black), 0.3);
   color: var(--text-secondary);
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -1181,6 +1102,10 @@ li:has([data-row]:focus-visible) {
   margin-bottom: 4px;
 }
 
+.zq-state-head:last-child {
+  margin-bottom: 0;
+}
+
 .zq-state-head .badge {
   flex-shrink: 0;
 }
@@ -1194,11 +1119,7 @@ li:has([data-row]:focus-visible) {
   overflow-wrap: anywhere;
 }
 
-.zq-state-time {
-  color: var(--text-muted);
-}
-
-/* Overview: CPU use per namespace */
+/* CPU use per namespace */
 .zq-usage-list {
   display: grid;
   gap: 14px;
@@ -1219,6 +1140,16 @@ li:has([data-row]:focus-visible) {
 }
 
 @media (max-width: 767.98px) {
+  .zq-now-words,
+  .zq-now-first {
+    flex: 1 1 100%;
+  }
+
+  .zq-now-title {
+    gap: 8px;
+    font-size: var(--text-xl);
+  }
+
   .zq-attn-item {
     grid-template-columns: minmax(0, 1fr);
   }

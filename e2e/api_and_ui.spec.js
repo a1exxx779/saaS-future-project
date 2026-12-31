@@ -249,15 +249,15 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await tour.getByRole('button', { name: 'Done' }).click();
     await expect(tour).toHaveCount(0);
     await expect(page.locator('.zq-tour-light')).toHaveCount(0);
-    await expect(page.getByText('Fleet health')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Clusters' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('zelqora_hide_splash'))).toBe('true');
   });
 
-  test('Frontend dashboard renders logo and fleet figures', async ({ page }) => {
+  test('Frontend dashboard renders logo and the clusters', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
     await expect(page.locator('.sidebar-brand')).toContainText('ZELQORA');
-    await expect(page.getByText('Fleet health')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Clusters' })).toBeVisible();
   });
 
   test('Sidebar shows backend readiness and version from the API, not a hardcoded status', async ({ page }) => {
@@ -431,22 +431,22 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     const picture = page.locator('.zq-map-stage canvas');
     const name = (text) => page.locator('.zq-map-label', { hasText: text }).first();
     await expect(name('Production US-East Primary')).toBeVisible();
-    // Drawn, not only started: the platform's edge has the colour of its health (amber). The names over it are hidden
+    // Drawn, not only started: the platform's edge has the colour of its health (red: a pod keeps crashing). The names over it are hidden
     // for the check, as they have that colour too.
     const names = page.locator('.zq-map-labels');
     await names.evaluate((el) => { el.style.display = 'none'; });
     const shot = (await picture.screenshot()).toString('base64');
-    const amber = await page.evaluate(async (png) => {
+    const red = await page.evaluate(async (png) => {
       const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
       const canvas = new OffscreenCanvas(image.width, image.height);
       const pen = canvas.getContext('2d');
       pen.drawImage(image, 0, 0);
       const { data } = pen.getImageData(0, 0, image.width, image.height);
       let count = 0;
-      for (let k = 0; k < data.length; k += 4) if (data[k] > 180 && data[k + 1] > 100 && data[k + 2] < data[k] * 0.6) count++;
+      for (let k = 0; k < data.length; k += 4) if (data[k] > 180 && data[k + 1] < 110 && data[k + 2] < 110) count++;
       return count;
     }, shot);
-    expect(amber).toBeGreaterThan(400);
+    expect(red).toBeGreaterThan(400);
     await names.evaluate((el) => { el.style.display = ''; });
 
     // A cluster opens from the list; what is in it is there as text, and in 3D.

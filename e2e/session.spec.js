@@ -51,9 +51,12 @@ test.describe('The session of a signed-in browser', () => {
     expect(readable).not.toContain(cookie?.value);
 
     // The access token has expired, in two tabs that load together.
+    // It is replaced while no tab runs the app: a page that is still loading would renew with it at once, and the reload
+    // would throw away the answer with the new cookie.
     const second = await context.newPage();
+    await page.goto(`${APP}/icon.svg`);
     await page.evaluate(() => localStorage.setItem('zelqora_token', 'expired'));
-    await Promise.all([page.reload(), second.goto(APP)]);
+    await Promise.all([page.goto(APP), second.goto(APP)]);
     await expect(accountButton(page)).toBeVisible();
     await expect(accountButton(second)).toBeVisible();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('zelqora_token'))).toMatch(/^eyJ/);

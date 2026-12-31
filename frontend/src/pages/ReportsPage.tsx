@@ -12,6 +12,7 @@ import { useLocalTable } from '../hooks/useLocalTable';
 import type { TriggerToast } from '../hooks/useToast';
 import { soundFx } from '../utils/audioFx';
 import type { ClusterHealth } from '../utils/clusterHealth';
+import { clusterState } from '../utils/clusterState';
 import { formatDuration } from '../utils/incidents';
 import { usd } from '../utils/money';
 import type { SortValue } from '../utils/sortRows';
@@ -73,11 +74,12 @@ const percent = (value: number | null | undefined) => (value == null ? NONE : `$
 const duration = (seconds: number | null | undefined) => (seconds == null ? NONE : formatDuration(seconds * 1000));
 const Muted = ({ children }: { children: string }) => <span className="zq-inc-muted">{children}</span>;
 
-/** The cluster's state now, from its ready nodes and failing pods: no score without a current report. */
-function healthNow({ overall_status: status, health_score: score }: ReportCluster): [ClusterHealth, string] {
+/** The cluster's state now: its score, in the colour the cluster has everywhere. No score without a current report. */
+function healthNow({ cluster_id: id, overall_status: status, health_score: score }: ReportCluster, clusters: FleetCluster[]): [ClusterHealth, string] {
   if (status === 'Offline') return ['offline', 'Offline'];
   if (score == null) return ['offline', 'No data'];
-  return [score >= 90 ? 'healthy' : score >= 70 ? 'warning' : 'critical', `${score} of 100`];
+  const cluster = clusters.find((c) => (c.cluster_id || c.id) === id);
+  return [cluster ? clusterState(cluster).health : score >= 90 ? 'healthy' : score >= 70 ? 'warning' : 'critical', `${score} of 100`];
 }
 
 const idleCost = (row: ReportCluster) => (row.idle_cost_measured ? row.idle_cost_detected_usd : null);
@@ -98,7 +100,7 @@ function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[] |
   const highest = Math.max(0, ...(rows || []).map((r) => idleCost(r) || 0));
   const columns: Column<ReportCluster>[] = [
     { key: 'cluster', title: 'Cluster', sort: 'asc', cell: (r) => <InCluster id={r.cluster_id} name={r.cluster_name} clusters={clusters} onOpen={onOpen} /> },
-    { key: 'health', title: 'Health now', sort: 'asc', cell: (r) => { const [health, words] = healthNow(r); return <StateBadge health={health}>{words}</StateBadge>; } },
+    { key: 'health', title: 'Health now', sort: 'asc', cell: (r) => { const [health, words] = healthNow(r, clusters); return <StateBadge health={health}>{words}</StateBadge>; } },
     {
       key: 'free', title: 'Incident-free time', sort: 'asc',
       cell: (r) => (r.incident_free_pct == null ? <Muted>{NONE}</Muted> : <div>{percent(r.incident_free_pct)}<Bar value={r.incident_free_pct} max={100} /></div>),

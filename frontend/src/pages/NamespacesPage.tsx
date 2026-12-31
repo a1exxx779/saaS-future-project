@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import Bar from '../components/Bar';
 import FleetTable, { InCluster } from '../components/FleetTable';
 import type { Column } from '../components/FleetTable';
 import { useFleetList } from '../hooks/useFleetList';
@@ -21,6 +22,8 @@ export default function NamespacesPage({ clusters, searchQuery, setSearchQuery, 
   const figure = (ns: FleetNamespace, value: ReactNode) => (silent.has(ns.cluster_id) ? <span className="zq-inc-muted">{value}</span> : value);
   const used = (value: number | null | undefined, format: (value: number) => string) =>
     (isMeasured(value) ? format(Number(value)) : <span className="zq-inc-muted">{NOT_MEASURED}</span>);
+  /** How much of what the namespace requested it uses. */
+  const share = (value: number | null | undefined, of: number) => isMeasured(value) && <Bar value={Number(value)} max={of} />;
   const requested = (value: number, format: (value: number) => string) => (value ? format(value) : 'None');
 
   const columns: Column<FleetNamespace>[] = [
@@ -34,9 +37,9 @@ export default function NamespacesPage({ clusters, searchQuery, setSearchQuery, 
         </div>
       ),
     },
-    { key: 'cpu', title: 'CPU used', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, used(ns.cpu_usage_cores, formatCores)) },
+    { key: 'cpu', title: 'CPU used', sort: 'desc', className: 'zq-cell-6', cell: (ns) => <div>{figure(ns, used(ns.cpu_usage_cores, formatCores))}{share(ns.cpu_usage_cores, ns.cpu_request_cores)}</div> },
     { key: 'cpu_requested', title: 'CPU requested', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, requested(ns.cpu_request_cores, formatCores)) },
-    { key: 'memory', title: 'Memory used', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, used(ns.memory_usage_mb, formatMemory)) },
+    { key: 'memory', title: 'Memory used', sort: 'desc', className: 'zq-cell-6', cell: (ns) => <div>{figure(ns, used(ns.memory_usage_mb, formatMemory))}{share(ns.memory_usage_mb, ns.memory_request_mb)}</div> },
     { key: 'memory_requested', title: 'Memory requested', sort: 'desc', className: 'zq-cell-6', cell: (ns) => figure(ns, requested(ns.memory_request_mb, formatMemory)) },
   ];
 
