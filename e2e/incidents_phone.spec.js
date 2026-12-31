@@ -9,7 +9,8 @@ const NAMES = [['OOMKilled', 'checkout-6d9f7c8b5-q2w4e'], ['CrashLoopBackOff', '
 const INCIDENTS = Array.from({ length: 9 }, (_, i) => ({
   id: `inc-${i}`, cluster_id: 'c-1', cluster_name: 'prod-eu-central', issue_type: NAMES[i % 3][0], pod_name: NAMES[i % 3][1], namespace: 'shop',
   severity: i % 2 ? 'WARNING' : 'CRITICAL', message: 'Container checkout was killed: out of memory.', status: 'ACTIVE', assigned_to: 'unassigned',
-  created_at: ago(20 + i * 40), resolved_at: null,
+  created_at: ago(20 + i * 40), resolved_at: null, latest_fix: i ? null : { action_type: 'scale_memory', runbook_name: null, status: 'PENDING_APPROVAL' },
+  planned_fix: i ? { action_type: 'rollback', measuring: false, out_of_date: false } : null,
 }));
 const FIX = {
   action_id: 'a1', cluster_id: 'c-1', cluster_name: 'prod-eu-central', pod_name: INCIDENTS[0].pod_name, namespace: 'shop', action_type: 'scale_memory',
@@ -64,6 +65,10 @@ for (const width of [320, 390]) {
       await expect(rows).toHaveCount(9);
       await expect(rows.nth(0)).toBeInViewport({ ratio: 1 });
       await expect(rows.nth(1)).toBeInViewport({ ratio: 1 });
+      // All of it without a press: how serious, since when, what, where and the fix.
+      for (const text of ['Critical', 'Open for 20 min', 'Ran out of memory', 'OOMKilled', 'prod-eu-central', 'Raise the memory limit', 'Waiting for approval']) {
+        await expect(rows.nth(0).getByText(text, { exact: true })).toBeInViewport({ ratio: 1 });
+      }
       const cluster = page.getByRole('combobox', { name: 'Cluster' });
       await expect(cluster).toBeHidden();
 
@@ -148,14 +153,18 @@ for (const width of [320, 390]) {
   });
 }
 
-test('a larger screen has every filter open, and no bar', async ({ page }) => {
+test('a larger screen folds the filters too, and has no bar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto('/incidents');
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  await expect(page.getByRole('combobox')).toHaveCount(0);
+  await filters.click();
   for (const label of ['Open during', 'Cluster', 'Namespace', 'Severity', 'Owner']) await expect(page.getByRole('combobox', { name: label })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Filters/ })).toBeHidden();
   await page.getByRole('combobox', { name: 'Severity' }).selectOption('CRITICAL');
   await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
   await expect(page.getByText('Severity: Critical.')).toBeHidden(); // the filter itself says it
+  await filters.click();
+  await expect(page.getByText('Severity: Critical.')).toBeVisible();
   await page.goto('/incidents?incident=inc-0');
   await expect(page.getByRole('region', { name: 'The fix' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'See the fix' })).toBeHidden();

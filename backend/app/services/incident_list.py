@@ -8,13 +8,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.rbac import scoped_query
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import IncidentDB, IncidentEventDB, UserDB
-from app.services.incidents import same_pod
+from app.services.incidents import namespace_of
 from app.services.remediation_policy import parse_assigned_to_detail
 
 UNASSIGNED = "unassigned"
@@ -32,6 +32,7 @@ class IncidentFilters:
     severity: Optional[str] = None
     owner: Optional[str] = None
     q: Optional[str] = None
+    q_types: tuple[str, ...] = ()
 
 
 def incident_filters(
@@ -42,9 +43,10 @@ def incident_filters(
     severity: Optional[Literal["CRITICAL", "WARNING"]] = Query(None),
     owner: Optional[str] = Query(None, max_length=320, description='An owner, "me", or "unassigned".'),
     q: Optional[str] = Query(None, max_length=200, description="Text in the pod, namespace, cluster, error or message."),
+    q_types: list[str] = Query([], max_length=40, description="Error types that `q` names in other words: they match it too."),
 ) -> IncidentFilters:
     """The filters of GET /incidents and GET /incidents/summary, as a FastAPI dependency."""
-    return IncidentFilters(status, since_hours, cluster_id, namespace, severity, owner, q)
+    return IncidentFilters(status, since_hours, cluster_id, namespace, severity, owner, q, tuple(q_types))
 
 
 def _latest_assignment() -> Any:
@@ -83,18 +85,19 @@ def _filtered(db: Session, user: UserDB, f: IncidentFilters) -> Any:
     text = (f.q or "").strip().lower()
     if text:
         searched = (IncidentDB.pod_name, IncidentDB.namespace, IncidentDB.cluster_name, IncidentDB.issue_type, IncidentDB.message)
-        query = query.filter(or_(*(func.lower(column).contains(text, autoescape=True) for column in searched)))
+        query = query.filter(or_(*(func.lower(column).contains(text, autoescape=True) for column in searched), IncidentDB.issue_type.in_(f.q_types)))
     return query
 
 
 def list_org_incidents(
-    db: Session, user: UserDB, filters: IncidentFilters = IncidentFilters(), limit: int = 50, offset: int = 0
+    db: Session, user: UserDB, filters: IncidentFilters = IncidentFilters(), limit: int = 50, offset: int = 0, critical_first: bool = False
 ) -> list[dict[str, Any]]:
     """One page of the organization's incidents, newest first, each with its owner."""
+    severity = [case((IncidentDB.severity == "CRITICAL", 0), else_=1)] if critical_first else []
     rows = (
         _filtered(db, user, filters)
         .add_columns(_latest_assignment())
-        .order_by(IncidentDB.created_at.desc(), IncidentDB.id.desc())
+        .order_by(*severity, IncidentDB.created_at.desc(), IncidentDB.id.desc())
         .offset(offset)
         .limit(limit)
         .all()
@@ -171,24 +174,46 @@ def without_repeated_diagnoses(timeline: list[IncidentEventDB]) -> list[Incident
     return kept
 
 
-def incident_window(db: Session, inc: IncidentDB) -> tuple[Optional[datetime], Optional[datetime]]:
+Window = tuple[Optional[datetime], Optional[datetime]]
+
+
+def incident_window(db: Session, inc: IncidentDB) -> Window:
     """The time in which an event or fix of this incident's pod belongs to it. (None: no limit on that side.)
 
     Fixes and workload changes are recorded for a pod, not for an incident, and a StatefulSet's pod keeps its name:
     without this, its next incident would show the approvals and fixes of the last one as its own.
     """
+    return incident_windows(db, [inc])[inc.id]
+
+
+def incident_windows(db: Session, incidents: list[IncidentDB]) -> dict[str, Window]:
+    """The `incident_window` of each, with one query."""
+    names = {inc.pod_name for inc in incidents}
+    of_pod: dict[tuple[str, str, Optional[str]], list[tuple[datetime, Optional[datetime]]]] = {}
+    rows = db.query(
+        IncidentDB.cluster_id, IncidentDB.namespace, IncidentDB.pod_name, IncidentDB.created_at, IncidentDB.resolved_at
+    ).filter(
+        IncidentDB.cluster_id.in_({inc.cluster_id for inc in incidents}),
+        or_(IncidentDB.pod_name.in_(names - {None}), *([IncidentDB.pod_name.is_(None)] if None in names else [])),
+    )
+    for cluster_id, namespace, pod_name, created_at, resolved_at in rows:
+        if created := parse_utc_datetime(created_at):
+            of_pod.setdefault((cluster_id, namespace_of(namespace), pod_name), []).append((created, parse_utc_datetime(resolved_at)))
+    return {inc.id: _window(inc, of_pod.get((inc.cluster_id, namespace_of(inc.namespace), inc.pod_name), [])) for inc in incidents}
+
+
+def _window(inc: IncidentDB, same: list[tuple[datetime, Optional[datetime]]]) -> Window:
+    """`same`: when each incident of its pod opened and was resolved, itself included."""
     opened, resolved = parse_utc_datetime(inc.created_at), parse_utc_datetime(inc.resolved_at)
     if opened is None:
         return None, None
-    same = and_(IncidentDB.cluster_id == inc.cluster_id, IncidentDB.id != inc.id, same_pod(inc.namespace, inc.pod_name))
-    previous = db.query(IncidentDB).filter(same, IncidentDB.created_at < opened).order_by(IncidentDB.created_at.desc()).first()
-    following = db.query(IncidentDB).filter(same, IncidentDB.created_at > opened).order_by(IncidentDB.created_at.asc()).first()
+    previous = max((times for times in same if times[0] < opened), key=lambda times: times[0], default=None)
+    following = min((created for created, _ in same if created > opened), default=None)
 
     start = opened - AROUND_INCIDENT
     if previous is not None:
-        ended = parse_utc_datetime(previous.resolved_at) or parse_utc_datetime(previous.created_at)
-        start = min(max(start, ended), opened)
+        start = min(max(start, previous[1] or previous[0]), opened)
     ends = [resolved + AROUND_INCIDENT] if resolved else []
     if following is not None:
-        ends.append(parse_utc_datetime(following.created_at))
+        ends.append(following)
     return start, min(ends) if ends else None

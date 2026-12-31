@@ -62,22 +62,23 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the list', () => {
-  it('starts with the open incidents and says where, since when and whose', async () => {
+  it('starts with the open incidents and says how serious, what, where and since when', async () => {
     mount();
-    const cells = within(await row('CrashLoopBackOff'));
-    for (const text of ['cart-0', 'prod-eu', 'shop', 'Open', 'Critical', 'Unassigned']) {
+    const cells = within(await row('Keeps crashing'));
+    for (const text of ['CrashLoopBackOff', 'cart-0', 'prod-eu', 'shop', 'Critical', 'Open for 2 h 5 min']) {
       expect(cells.getByText(text)).toBeInTheDocument();
     }
-    expect(cells.getAllByText('Open for 2 h 5 min')).toHaveLength(2); // its column, and the line a phone shows instead
-    expect(lastList().get('status')).toBe('ACTIVE');
+    expect(cells.queryByRole('button')).toBeNull(); // the row opens the incident, where somebody claims it
+    expect(Object.fromEntries(lastList())).toEqual({ status: 'ACTIVE', limit: '50', offset: '0', fixes: 'true', critical_first: 'true' });
+    expect(screen.getByText('Critical first, then the newest.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open1' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('asks the server for what is chosen, and starts again at the first page', async () => {
     server.summary = () => answer(summary({ open: 120, resolved: 7 }));
     mount();
-    await row('CrashLoopBackOff');
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    await row('Keeps crashing');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(lastList().get('offset')).toBe('50'));
 
     for (const [label, value] of [['Open during', '24'], ['Cluster', 'c-1'], ['Namespace', 'shop'], ['Severity', 'CRITICAL'], ['Owner', 'me']]) {
@@ -85,11 +86,12 @@ describe('the list', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: 'Resolved7' }));
     await waitFor(() => expect(Object.fromEntries(lastList())).toEqual({
-      since_hours: '24', cluster_id: 'c-1', namespace: 'shop', severity: 'CRITICAL', owner: 'me', status: 'RESOLVED', limit: '50', offset: '0',
+      since_hours: '24', cluster_id: 'c-1', namespace: 'shop', severity: 'CRITICAL', owner: 'me', status: 'RESOLVED', limit: '50', offset: '0', fixes: 'true',
     }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await waitFor(() => expect(Object.fromEntries(lastList())).toEqual({ status: 'RESOLVED', limit: '50', offset: '0' }));
+    await waitFor(() => expect(Object.fromEntries(lastList())).toEqual({ status: 'RESOLVED', limit: '50', offset: '0', fixes: 'true' }));
+    expect(screen.getByText('The newest first.')).toBeInTheDocument();
     expect(props.setSearchQuery).toHaveBeenCalledWith('');
   });
 
@@ -100,10 +102,10 @@ describe('the list', () => {
       : Array.from({ length: 50 }, (_, i) => incident({ id: `inc-${i}`, issue_type: `Error ${i}` })));
     mount();
     expect(await screen.findByText('1 to 50 of 51')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Newer' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('51 to 51 of 51')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
   it('goes back a page when the last one emptied meanwhile', async () => {
@@ -111,24 +113,57 @@ describe('the list', () => {
     server.summary = () => answer(summary({ open: total }));
     server.list = (path) => answer(path.includes('offset=50') && total === 50 ? [] : [incident()]);
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await waitFor(() => expect(lastList().get('offset')).toBe('50'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
     total = 50;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(lastList().get('offset')).toBe('0'));
-    await row('CrashLoopBackOff');
+    await row('Keeps crashing');
   });
 
   it('searches for what the header search says, once the typing pauses', async () => {
     const view = mount();
-    await row('CrashLoopBackOff');
+    await row('Keeps crashing');
     const before = requests().length;
     view.update({ searchQuery: 'ca' });
     view.update({ searchQuery: 'cart & co' });
     expect(await screen.findByText('Matching “cart & co”.')).toBeInTheDocument();
     await waitFor(() => expect(lastList().get('q')).toBe('cart & co'));
     expect(requests().length).toBe(before + 2); // one list and one summary
+  });
+
+  it('finds an error by the words the list shows for it', async () => {
+    mount({ searchQuery: "ran out of MEMORY" });
+    await waitFor(() => expect(lastList().getAll('q_types')).toEqual(['OOMKilled']));
+    expect(lastList().get('q')).toBe('ran out of MEMORY');
+    expect(requests().filter((r) => r.startsWith('GET /summary')).pop()).toContain('q_types=OOMKilled'); // the counts agree with the rows
+  });
+
+  it('says that a resolved one is over, how serious it was and until when', async () => {
+    server.list = () => answer([incident({ issue_type: 'SomethingNew', severity: 'WARNING', status: 'RESOLVED', resolved_at: ago(4.5) })]);
+    mount({}, '/incidents?status=resolved');
+    const cells = within(await row('SomethingNew')); // an error without words of its own keeps its name, once
+    for (const text of ['Resolved', 'Was a warning', 'Lasted 2 h', /^Until /, 'No fix was run']) expect(cells.getByText(text)).toBeInTheDocument();
+    expect(cells.getAllByText('SomethingNew')).toHaveLength(1);
+    expect(cells.queryByText(/Open for/)).toBeNull();
+  });
+
+  it('shows the fix, and one that failed also when another is suggested', async () => {
+    server.list = () => answer([incident({
+      latest_fix: { action_type: 'restart', runbook_name: null, status: 'FAILED' },
+      planned_fix: { action_type: 'scale_memory', measuring: false, out_of_date: true },
+    })]);
+    mount();
+    const cells = within(await row('Keeps crashing'));
+    for (const text of ['Raise the memory limit', 'Suggested, from an old report', 'Before: Restart, fix failed']) expect(cells.getByText(text)).toBeInTheDocument();
+  });
+
+  it.each([['ana@example.com', 'Yours'], ['bo@example.com', 'With bo@example.com']])('says who has it: %s', async (assigned_to, text) => {
+    server.list = () => answer([incident({ assigned_to }), incident({ id: 'inc-2', issue_type: 'OOMKilled' })]);
+    mount();
+    expect(within(await row('Keeps crashing')).getByText(text)).toBeInTheDocument();
+    expect(within(await row('Ran out of memory')).queryByText(/Yours|With |Unassigned/)).toBeNull();
   });
 
   it.each([
@@ -149,13 +184,13 @@ describe('the list', () => {
 
     server.list = () => answer([incident()]);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await row('CrashLoopBackOff');
+    await row('Keeps crashing');
     expect(screen.queryByRole('alert')).toBeNull();
 
     apiFetch.mockRejectedValue(new TypeError('network'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("the server can't be reached. The list below may be out of date.");
-    await row('CrashLoopBackOff');
+    await row('Keeps crashing');
   });
 
   it('shows the latest request’s answer when an earlier one arrives after it', async () => {
@@ -175,7 +210,7 @@ describe('the list', () => {
   it('refreshes by itself and when a fix reports', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mount();
-    await row('CrashLoopBackOff');
+    await row('Keeps crashing');
     const lists = () => requests().filter((r) => r.startsWith('GET ?')).length;
     expect(lists()).toBe(1);
     await act(async () => { vi.advanceTimersByTime(30_000); });
@@ -197,10 +232,10 @@ describe('the owner', () => {
     ['bo@example.com', 'Take over', 'ana@example.com', 'bo@example.com'],
     ['ana@example.com', 'Release', 'unassigned', 'You'],
   ])('of an incident held by %s can be changed with "%s"', async (assigned_to, button, sent, shown) => {
-    server.list = () => answer([incident({ assigned_to })]);
-    mount();
-    expect(within(await row('CrashLoopBackOff')).getByText(shown)).toBeInTheDocument();
-    server.list = () => answer([incident({ assigned_to: sent })]);
+    server.detail = () => answer(detail({ assigned_to }));
+    mount({}, '/incidents?incident=inc-1');
+    expect(within(await screen.findByRole('article')).getByText(shown)).toBeInTheDocument();
+    server.detail = () => answer(detail({ assigned_to: sent }));
     fireEvent.click(screen.getByRole('button', { name: `${button} the incident on cart-0` }));
     await waitFor(() => expect(requests()).toContain('PATCH /inc-1/assign'));
     const [, init] = apiFetch.mock.calls.find(([, i]) => i?.method === 'PATCH');
@@ -209,14 +244,14 @@ describe('the owner', () => {
   });
 
   it('cannot be changed by a viewer', async () => {
-    mount({ user: { ...OPERATOR, role: 'viewer' } });
-    await row('CrashLoopBackOff');
+    mount({ user: { ...OPERATOR, role: 'viewer' } }, '/incidents?incident=inc-1');
+    await screen.findByRole('article');
     expect(screen.queryByRole('button', { name: /the incident on/ })).toBeNull();
   });
 
   it('is reported when the change is refused', async () => {
     server.assign = () => answer({ detail: 'Not allowed' }, 403);
-    mount();
+    mount({}, '/incidents?incident=inc-1');
     fireEvent.click(await screen.findByRole('button', { name: 'Claim the incident on cart-0' }));
     await waitFor(() => expect(props.triggerToast).toHaveBeenCalledWith("Couldn't change the owner: Not allowed", 'error'));
   });
@@ -235,13 +270,13 @@ describe('one incident', () => {
     withTimeline(timeline);
     mount();
     fireEvent.change(await screen.findByLabelText('Namespace'), { target: { value: 'shop' } });
-    fireEvent.click(within(await row('CrashLoopBackOff')).getByRole('link'));
+    fireEvent.click(within(await row('Keeps crashing')).getByRole('link'));
     expect(await screen.findByRole('article', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent('/incidents?incident=inc-1');
     expect(screen.queryByRole('table')).toBeNull();
 
     fireEvent.click(screen.getByRole('link', { name: 'All incidents' }));
-    await row('CrashLoopBackOff');
+    await row('Keeps crashing');
     expect(screen.queryByRole('article')).toBeNull();
     expect(screen.getByLabelText('Namespace')).toHaveValue('shop');
   });

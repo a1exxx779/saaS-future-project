@@ -1,4 +1,4 @@
-// UX item 6: on a phone the filters fold away without hiding what they do, and the open fix stays within reach.
+// UX item 6: the filters fold away (on every screen since Simple item 3) without hiding what they do, and on a phone the open fix stays within reach.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -46,12 +46,12 @@ const mount = (entry = '/incidents', over = {}) => render(
   </MemoryRouter>,
 );
 
-describe('the filters on a phone', () => {
+describe('the filters', () => {
   const button = () => screen.getByRole('button', { name: /^Filters/ });
 
   it('fold behind a button that says whether they are open', async () => {
     mount();
-    await screen.findByRole('link', { name: 'OOMKilled' });
+    await screen.findByRole('link', { name: 'Ran out of memory' });
     const filters = document.getElementById(button().getAttribute('aria-controls'));
     expect(within(filters).getAllByRole('combobox')).toHaveLength(5);
     expect(button()).toHaveAttribute('aria-expanded', 'false');
@@ -65,13 +65,15 @@ describe('the filters on a phone', () => {
 
   it('are named while folded, so none of them works unseen', async () => {
     mount();
-    await screen.findByRole('link', { name: 'OOMKilled' });
+    await screen.findByRole('link', { name: 'Ran out of memory' });
     expect(button()).toHaveTextContent(/^ ?Filters$/);
     expect(document.querySelector('.zq-inc-chosen')).toBeNull();
     fireEvent.change(screen.getByLabelText('Cluster'), { target: { value: 'c-1' } });
     fireEvent.change(screen.getByLabelText('Owner'), { target: { value: 'unassigned' } });
     expect(button()).toHaveTextContent('Filters (2)');
     expect(screen.getByText('Cluster: prod-eu, Owner: Nobody yet.')).toBeInTheDocument();
+    fireEvent.click(button()); // unfolded, they say it themselves
+    expect(screen.queryByText('Cluster: prod-eu, Owner: Nobody yet.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(button()).toHaveTextContent(/^ ?Filters$/);
     await waitFor(() => expect(screen.queryByText(/Owner: /)).toBeNull());

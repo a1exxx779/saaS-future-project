@@ -507,7 +507,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
 
   test('an incident, opened from the list: its story, the copilot and its timeline', async ({ page }) => {
     await page.goto('/incidents');
-    await page.getByRole('link', { name: 'CrashLoopBackOff' }).first().click();
+    await page.getByRole('link', { name: 'Keeps crashing' }).first().click();
     const incident = page.getByRole('article', { name: 'CrashLoopBackOff' });
     await expect(incident.getByText('checkout-6d9f7c8b5-q2w4e')).toBeVisible();
     await expect(incident.getByRole('region', { name: 'Timeline' }).getByRole('listitem').first()).toContainText('Detected');

@@ -26,6 +26,12 @@ const WORDS: Record<string, string> = {
 /** These say the same as their term, so it adds nothing. */
 const SAME = ['JobFailed', 'CronJobFailed', 'VolumeAlmostFull'];
 
+/** The statuses somebody may mean who types these words: what the pages show has to be found by searching for it. */
+export function statusesFor(text: string): string[] {
+  const words = text.trim().toLowerCase().replace(/'/g, '’');
+  return words.length < 3 ? [] : Object.keys(WORDS).filter((status) => WORDS[status].toLowerCase().includes(words));
+}
+
 /** A failure in plain words, with the Kubernetes term to show next to them. One we have no words for stays as it is. */
 export function problemWords(status: string): { title: string; term?: string } {
   const title: unknown = WORDS[status];
