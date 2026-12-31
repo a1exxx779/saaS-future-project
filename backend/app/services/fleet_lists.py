@@ -13,10 +13,9 @@ from app.core.cache import response_cache
 from app.core.rbac import scoped_query
 from app.db.models import ClusterDB, UserDB
 from app.models.schemas import ClusterOverview
-from app.services.cluster_overview import SILENT_AGENT_POD
+from app.services.cluster_overview import CRITICAL_STATUSES, SILENT_AGENT_POD
 
 FLEET_LISTS = ("issues", "nodes", "namespaces")
-CRITICAL_STATUSES = ("CrashLoopBackOff", "OOMKilled")
 # The states the lists are filtered and sorted by, the worst first. "offline": the cluster stopped reporting, so what its
 # last report said may no longer be true.
 POD_STATES = ("critical", "offline", "warning")

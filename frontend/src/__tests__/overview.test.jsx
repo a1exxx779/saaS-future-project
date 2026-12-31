@@ -1,4 +1,8 @@
-// UI item 6: the overview starts with what needs attention, then shows the state of the fleet and how fresh it is.
+// The overview answers first: a headline says whether something needs somebody, one button opens the most urgent problem,
+// and below are the problems in plain words and one tile per cluster.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import process from 'node:process';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,6 +13,7 @@ import { apiFetch } from '../api/client';
 import OverviewPage from '../pages/OverviewPage';
 import { listAttention } from '../utils/attention';
 import { clusterState, describeFreshness, lastReportAt } from '../utils/clusterState';
+import { problemWords } from '../utils/problemWords';
 
 const NOW = Date.parse('2026-12-25T10:00:00Z');
 const at = (secondsAgo) => new Date(NOW - secondsAgo * 1000).toISOString();
@@ -27,13 +32,14 @@ const fix = (id, more = {}) => ({
 });
 const pod = (name, more = {}) => ({ cluster_id: 'prod', cluster_name: 'prod', namespace: 'shop', pod_name: name, status: 'ImagePullBackOff', restart_count: 1, ...more });
 const NOTHING = { incidents: [], openIncidents: 0, fixes: [], failingPods: [], clusters: [] };
-const titles = (sources) => listAttention({ ...NOTHING, ...sources }).map((row) => row.title);
+const list = (sources) => listAttention({ ...NOTHING, ...sources }, NOW);
+const titles = (sources) => list(sources).map((row) => row.title);
 
 describe('listAttention', () => {
   it('makes one row of a failing pod, its incident and its waiting fix', () => {
-    const rows = listAttention({ ...NOTHING, incidents: [incident('1')], openIncidents: 1, fixes: [fix('1')], failingPods: [pod('pod-1')] });
+    const rows = list({ incidents: [incident('1')], openIncidents: 1, fixes: [fix('1')], failingPods: [pod('pod-1')] });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ title: 'CrashLoopBackOff', where: 'shop/pod-1 on prod', fixWaiting: true, to: '/incidents?incident=1' });
+    expect(rows[0]).toMatchObject({ title: 'Keeps crashing', term: 'CrashLoopBackOff', clusterId: 'prod', where: 'shop/pod-1 on prod', fixWaiting: true, to: '/incidents?incident=1' });
   });
 
   it('keeps the same pod in another cluster or namespace apart', () => {
@@ -48,12 +54,12 @@ describe('listAttention', () => {
       openIncidents: 2,
       fixes: [fix('x')],
       clusters: [cluster('gone', 'Offline')],
-    })).toEqual(['Proposed fix: Raise the memory limit', 'CrashLoopBackOff', 'Stopped reporting', 'Pending']);
+    })).toEqual(['Proposed fix: Raise the memory limit', 'Keeps crashing', 'Stopped reporting', 'Waits for a node to run on']);
   });
 
   it('lists a failing pod without an incident, but not while some incidents are not at hand', () => {
-    expect(titles({ failingPods: [pod('a')] })).toEqual(['ImagePullBackOff']);
-    expect(titles({ failingPods: [pod('a')], incidents: [incident('1')], openIncidents: 200 })).toEqual(['CrashLoopBackOff']);
+    expect(titles({ failingPods: [pod('a')] })).toEqual(['Can’t download its image']);
+    expect(titles({ failingPods: [pod('a')], incidents: [incident('1')], openIncidents: 200 })).toEqual(['Keeps crashing']);
   });
 
   it('shows a silent agent as its cluster, not as a failing pod', () => {
@@ -69,7 +75,33 @@ describe('listAttention', () => {
     expect(titles({ clusters: [cluster('f', 'Healthy', { problematic_pods_count: 2 })] })).toEqual(['2 failures']);
     expect(titles({ clusters: [waitingCluster('new')] })).toEqual(['Hasn’t reported yet']);
     // Its failing pod says why already.
-    expect(titles({ clusters: [cluster('prod', 'Critical', { problematic_pods_count: 1 })], failingPods: [pod('a')] })).toEqual(['ImagePullBackOff']);
+    expect(titles({ clusters: [cluster('prod', 'Critical', { problematic_pods_count: 1 })], failingPods: [pod('a')] })).toEqual(['Can’t download its image']);
+  });
+
+  it('gives a cluster a row when no new report arrived here for long, also when it was healthy', () => {
+    expect(titles({ clusters: [cluster('ok', 'Healthy', { last_checked_at: report(290) })] })).toEqual([]);
+    expect(titles({ clusters: [cluster('old', 'Healthy', { last_checked_at: report(310) })] })).toEqual(['No recent report']);
+    expect(titles({ clusters: [cluster('demo', 'Healthy', { last_checked_at: report(9000), is_mock: true })] })).toEqual([]);
+  });
+});
+
+describe('problemWords', () => {
+  it('says it in plain words with the Kubernetes term beside them, and keeps a status it does not know', () => {
+    expect(problemWords('OOMKilled')).toEqual({ title: 'Ran out of memory', term: 'OOMKilled' });
+    expect(problemWords('JobFailed')).toEqual({ title: 'Job failed' });
+    expect(problemWords('KubeNodeUnreachable')).toEqual({ title: 'KubeNodeUnreachable' });
+    expect(problemWords('constructor')).toEqual({ title: 'constructor' });
+  });
+
+  it('has words for every state the agent reports a pod in', () => {
+    const agent = readFileSync(resolve(process.cwd(), '../backend/app/agent/push_agent.py'), 'utf8');
+    const waiting = /if reason in \[("CrashLoopBackOff".*?)\]:/.exec(agent)[1].match(/\w+/g);
+    const starting = /_STARTING_FAILURES = \((.*?)\)/.exec(agent)[1].match(/\w+/g);
+    const own = [...agent.matchAll(/^ {16,20}"status": "(\w+)",$/gm)].map(([, status]) => status);
+    expect(waiting).toHaveLength(9);
+    expect(starting).toHaveLength(3);
+    expect(own).toEqual(expect.arrayContaining(['Terminating', 'Pending', 'NotReady']));
+    for (const status of [...waiting, ...starting, ...own]) expect(problemWords(status).term).toBe(status);
   });
 });
 
@@ -113,7 +145,7 @@ describe('OverviewPage', () => {
   afterEach(() => vi.useRealTimers());
 
   const show = async (props = {}) => {
-    const on = { onRetry: vi.fn(), setSelectedCluster: vi.fn(), onNavigate: vi.fn(), onConnectCluster: vi.fn(), onAddDemo: vi.fn(async () => {}), onOpenDocs: vi.fn() };
+    const on = { onRetry: vi.fn(), setSelectedCluster: vi.fn(), onConnectCluster: vi.fn(), onAddDemo: vi.fn(async () => {}), onOpenDocs: vi.fn() };
     const clusters = props.clusters || [cluster('prod')];
     render(
       <MemoryRouter>
@@ -123,21 +155,93 @@ describe('OverviewPage', () => {
     await act(() => vi.advanceTimersByTimeAsync(10));
     return on;
   };
-  const attention = () => within(screen.getByRole('region', { name: 'Needs attention' }));
+  const headline = () => document.getElementById('attention-title').textContent;
+  const attention = () => within(document.querySelector('[aria-labelledby="attention-title"]'));
+  const main = () => document.querySelectorAll('.btn-primary');
+  const tiles = () => within(screen.getByRole('region', { name: 'Clusters' })).getAllByRole('button').map((tile) => tile.textContent);
 
-  it('starts with what needs attention, before the figures and the clusters', async () => {
+  it('answers first, then lists the problems, then the clusters', async () => {
     answers = { ...answers, incidents: [incident('1', { assigned_to: 'me@example.com' })], open: 1, fixes: [fix('1')], pods: [pod('pod-1')] };
     await show({ clusters: [cluster('prod', 'Critical', { problematic_pods_count: 1 })] });
-    const page = document.body.textContent;
-    expect(page.indexOf('Needs attention')).toBeLessThan(page.indexOf('Fleet health'));
-    expect(page.indexOf('Fleet health')).toBeLessThan(page.indexOf('Reported less than a minute ago'));
-
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['1 problem needs you', 'Clusters']);
+    expect(attention().getByText(/^On prod\./)).toHaveTextContent('On prod. 1 fix waits for approval');
+    expect(attention().getByRole('link', { name: '1 fix waits for approval' })).toHaveAttribute('href', '/approvals');
     expect(attention().getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '1 fix to approve', '1 open incident', '1 failure',
-      'CriticalCrashLoopBackOffshop/pod-1 on prodOpen for 2 hYoursReview the fix',
+      'CriticalKeeps crashing CrashLoopBackOffshop/pod-1 on prodOpen for 2 hYoursReview the fix',
     ]);
-    expect(attention().getByRole('link', { name: 'CrashLoopBackOff' })).toHaveAttribute('href', '/incidents?incident=1');
+    expect(attention().getByRole('link', { name: 'Keeps crashing' })).toHaveAttribute('href', '/incidents?incident=1');
     expect(attention().getByRole('link', { name: 'Review the fix' })).toHaveAttribute('href', '/approvals');
+  });
+
+  it('has one main button, which opens the most urgent problem', async () => {
+    answers = { ...answers, incidents: [incident('w', { severity: 'WARNING', issue_type: 'Pending' }), incident('c')], open: 2 };
+    await show({ clusters: [cluster('prod'), cluster('b'), cluster('c')] });
+    expect(headline()).toBe('2 problems need you');
+    expect(attention().getByText('On prod. The other 2 are healthy.')).toBeInTheDocument();
+    expect(main()).toHaveLength(1);
+    expect(main()[0]).toHaveTextContent('Start with the most urgent');
+    expect(main()[0]).toHaveAccessibleName('Start with the most urgent: Keeps crashing, shop/pod-c on prod');
+    expect(main()[0]).toHaveAttribute('href', '/incidents?incident=c');
+  });
+
+  it('counts only what is a problem: a fix without one waits for approval', async () => {
+    answers = { ...answers, fixes: [fix('1'), fix('2')] };
+    await show();
+    expect(headline()).toBe('2 fixes wait for approval');
+    expect(main()[0]).toHaveTextContent('Review the fixes');
+    expect(main()[0]).toHaveAttribute('href', '/approvals');
+    cleanup();
+    answers = { ...answers, incidents: [incident('9')], open: 1 };
+    await show();
+    expect(headline()).toBe('1 problem needs you');
+    expect(attention().getByRole('link', { name: '2 fixes wait for approval' })).toBeInTheDocument();
+  });
+
+  it('doesn’t call the other clusters healthy when one of them only has a fix waiting', async () => {
+    answers = { ...answers, incidents: [incident('1')], open: 1, pods: [pod('pod-x', { cluster_id: 'b' })], fixes: [fix('x', { cluster_id: 'b' })] };
+    await show({ clusters: [cluster('prod'), cluster('b', 'Warning', { problematic_pods_count: 1 })] });
+    expect(headline()).toBe('1 problem needs you');
+    expect(attention().getByText(/^On prod\./)).toHaveTextContent('On prod. 1 fix waits for approval');
+  });
+
+  it('says "at least" when more is failing than was loaded or has an incident', async () => {
+    answers = { ...answers, pods: [pod('a'), pod('b')], podsTotal: 60 };
+    await show();
+    expect(headline()).toBe('At least 2 problems need you');
+  });
+
+  it('says which clusters have no recent report, instead of that nothing is wrong', async () => {
+    const gone = cluster('gone', 'Offline', { last_checked_at: report(3600) });
+    await show({ clusters: [cluster('ok'), waitingCluster('new')] });
+    expect(headline()).toBe('new hasn’t reported yet');
+    expect(tiles()).toEqual(['newNo report yet', 'okHealthy']);
+    cleanup();
+    await show({ clusters: [cluster('ok'), waitingCluster('new'), gone] });
+    expect(headline()).toBe('2 clusters aren’t reporting');
+    expect(attention().getByText(/^new and gone\./)).toHaveTextContent('Until they report, new problems in them aren’t known.');
+    cleanup();
+    // The server's word that it went silent didn't arrive: the live updates stopped.
+    const { setSelectedCluster } = await show({ clusters: [cluster('ok'), cluster('old', 'Healthy', { last_checked_at: report(600) })] });
+    expect(headline()).toBe('old hasn’t reported recently');
+    expect(tiles()).toEqual(['oldNo recent reportLast report 10 min ago', 'okHealthy']);
+    fireEvent.click(main()[0]);
+    expect(setSelectedCluster).toHaveBeenCalledWith(expect.objectContaining({ name: 'old' }));
+  });
+
+  it('stops saying that nothing is wrong when no report comes any more', async () => {
+    await show();
+    expect(headline()).toBe('Nothing needs you now');
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    expect(headline()).toBe('prod hasn’t reported recently');
+  });
+
+  it('gives a cluster the colour of its worst problem, also when only an open incident says so', async () => {
+    answers = { ...answers, incidents: [incident('1', { issue_type: 'KubeNodeUnreachable' })], open: 1 };
+    await show({ clusters: [
+      cluster('ok'), cluster('prod'), cluster('slow', 'Warning', { problematic_pods_count: 2 }),
+      cluster('crash', 'Warning', { problematic_pods_count: 1, critical_pods_count: 1 }),
+    ] });
+    expect(tiles()).toEqual(['prodCritical1 problem', 'crashCritical1 problem', 'slowWarning1 problem', 'okHealthy']);
   });
 
   it('asks for the lists while the clusters are still loading, and only once', async () => {
@@ -153,7 +257,7 @@ describe('OverviewPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading the clusters');
     expect(asked()).toBe(1);
     rerender(page({ clusters: [cluster('prod')], loadedAt: NOW }));
-    expect(attention().getByText('Nothing right now.')).toBeInTheDocument(); // at once
+    expect(headline()).toBe('Nothing needs you now'); // at once
     expect(asked()).toBe(1);
     rerender(page({ clusters: [cluster('prod'), cluster('new')], loadedAt: NOW }));
     expect(asked()).toBe(2);
@@ -165,30 +269,36 @@ describe('OverviewPage', () => {
     const others = vi.mocked(apiFetch).getMockImplementation();
     vi.mocked(apiFetch).mockImplementation((url) => (url.startsWith('/api/v1/remediations') ? new Promise((resolve) => { answer = resolve; }) : others(url)));
     await show();
+    expect(headline()).toBe('Checking your clusters');
     expect(attention().getByRole('status')).toBeInTheDocument();
-    expect(screen.queryByText('Fleet health')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Clusters' })).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.getByText('Fleet health')).toBeInTheDocument();
+    expect(tiles()).toEqual(['prodHealthy']);
     expect(attention().getByRole('status')).toBeInTheDocument();
     await act(async () => { answer(json({ approvals: [] })); });
-    expect(attention().getByText('Nothing right now.')).toBeInTheDocument();
+    expect(headline()).toBe('Nothing needs you now');
   });
 
   it('says that nothing is wrong only when everything loaded and every cluster is healthy', async () => {
     await show();
-    expect(attention().getByText('Nothing right now.')).toBeInTheDocument();
-    expect(attention().getByText(/prod reported in the last minute/)).toBeInTheDocument();
+    expect(headline()).toBe('Nothing needs you now');
+    expect(attention().getByText('Nothing is failing, no incident is open and no fix waits for approval.')).toBeInTheDocument();
+    expect(screen.getByText('prod reported in the last minute.')).toBeInTheDocument();
+    expect(main()).toHaveLength(0);
+    cleanup();
+    await show({ clusters: [cluster('a'), cluster('b')] });
+    expect(attention().getByText('All 2 clusters are healthy.')).toBeInTheDocument();
   });
 
   it('does not say that nothing is wrong when a list could not be loaded', async () => {
     answers.incidents = null;
     await show();
     expect(attention().getByRole('alert')).toHaveTextContent('Couldn’t load the open incidents: Database is busy');
-    expect(attention().queryByText('Nothing right now.')).toBeNull();
+    expect(headline()).toBe('Can’t tell if something needs you');
     answers.incidents = [];
     fireEvent.click(attention().getByRole('button', { name: 'Try again' }));
     await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(attention().getByText('Nothing right now.')).toBeInTheDocument();
+    expect(headline()).toBe('Nothing needs you now');
   });
 
   it('keeps what it knew when a refresh fails', async () => {
@@ -197,19 +307,29 @@ describe('OverviewPage', () => {
     answers.incidents = null;
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(attention().getByRole('alert')).toBeInTheDocument();
-    expect(attention().getByRole('link', { name: 'CrashLoopBackOff' })).toBeInTheDocument();
+    expect(headline()).toBe('At least 1 problem needs you');
+    expect(attention().queryByText(/healthy/)).toBeNull();
+    expect(attention().getByRole('link', { name: 'Keeps crashing' })).toBeInTheDocument();
   });
 
   it('shows the most urgent of many, and says so', async () => {
     answers = { ...answers, incidents: Array.from({ length: 30 }, (_, i) => incident(String(i))), open: 30 };
     await show();
-    expect(attention().getAllByRole('link', { name: 'CrashLoopBackOff' })).toHaveLength(8);
+    expect(headline()).toBe('30 problems need you');
+    expect(attention().getAllByRole('link', { name: 'Keeps crashing' })).toHaveLength(8);
     expect(attention().getByText(/The 8 most urgent of 30\./)).toBeInTheDocument();
+    expect(attention().getByRole('link', { name: 'all incidents' })).toHaveAttribute('href', '/incidents');
+    cleanup();
+    answers.open = 130; // more than were loaded
+    await show();
+    expect(headline()).toBe('130 problems need you');
+    expect(attention().getByText(/The 8 most urgent of 130\./)).toBeInTheDocument();
   });
 
   it('opens a silent cluster from its row', async () => {
     const gone = cluster('gone', 'Offline', { last_checked_at: report(300) });
     const { setSelectedCluster } = await show({ clusters: [gone] });
+    expect(headline()).toBe('gone stopped reporting');
     expect(attention().getByText('Last report 5 min ago')).toBeInTheDocument();
     fireEvent.click(attention().getByRole('button', { name: 'Stopped reporting' }));
     expect(setSelectedCluster).toHaveBeenCalledWith(gone);
@@ -219,8 +339,12 @@ describe('OverviewPage', () => {
     answers = { ...answers, fixes: [fix('1')] };
     await show({ searchQuery: 'web', filteredClusters: [] });
     expect(vi.mocked(apiFetch).mock.calls.some(([url]) => url === '/api/v1/incidents?status=ACTIVE&q=web&limit=100')).toBe(true);
-    expect(attention().getByText('Nothing that needs attention matches “web”.')).toBeInTheDocument();
+    expect(headline()).toBe('Nothing here matches “web”');
     expect(screen.getByText('No cluster matches “web”.')).toBeInTheDocument();
+    cleanup();
+    await show({ searchQuery: 'pod-1' });
+    expect(headline()).toBe('1 fix waits for approval');
+    expect(attention().getByText('Only what matches “pod-1”.')).toBeInTheDocument();
   });
 
   it('lists the clusters worst first, and links to the rest', async () => {
@@ -229,7 +353,7 @@ describe('OverviewPage', () => {
     });
     const cards = within(screen.getByRole('region', { name: 'Clusters' })).getAllByRole('button');
     expect(cards).toHaveLength(12);
-    expect(cards[0]).toHaveTextContent('badCritical3 of 3 nodes ready, 20 pods, 4 failingReported less than a minute ago');
+    expect(cards[0]).toHaveTextContent('badCritical1 problem');
     expect(cards[1]).toHaveTextContent('newNo report yet');
     expect(screen.getByRole('link', { name: 'All 15 clusters' })).toHaveAttribute('href', '/clusters');
     fireEvent.click(cards[0]);
@@ -239,19 +363,21 @@ describe('OverviewPage', () => {
   it('shows no figures before the clusters are loaded, and says why when they can’t be', async () => {
     await show({ clusters: [], loadedAt: null });
     expect(screen.getByRole('status')).toHaveTextContent('Loading the clusters…');
-    expect(screen.queryByText('Fleet health')).toBeNull();
+    expect(headline()).toBe('Checking your clusters');
+    expect(screen.queryByRole('region', { name: 'Clusters' })).toBeNull();
   });
 
   it('dates what it still shows when the clusters can’t be refreshed', async () => {
     const { onRetry } = await show({ loadError: "the server can't be reached." });
     expect(screen.getByRole('alert')).toHaveTextContent(`What is shown is from ${new Date(NOW).toLocaleTimeString()}.`);
+    expect(headline()).toBe('Can’t tell if something needs you');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
   });
 
   it('offers to connect a cluster to those who may, instead of empty panels', async () => {
     const { onConnectCluster } = await show({ clusters: [], user: { email: 'o@example.com', role: 'Operator' } });
-    expect(screen.queryByText('Fleet health')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Clusters' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Connect a cluster' }));
     expect(onConnectCluster).toHaveBeenCalled();
   });

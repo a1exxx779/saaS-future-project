@@ -1,14 +1,13 @@
-// v4 item 16, part D: the state App.tsx was split into (toast, dialogs, navigation, fleet summary).
+// v4 item 16, part D: the state App.tsx was split into (toast, dialogs, navigation, a cluster's bucket).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { renderHook, act, render, screen, fireEvent } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 
 vi.mock('../utils/audioFx', () => ({ soundFx: { playClick: vi.fn() } }));
 
 import { useToast } from '../hooks/useToast';
 import { dialogReducer, useDialogs } from '../hooks/useDialogs';
 import { useNavLayout } from '../hooks/useNavLayout';
-import { fleetBucket, summarizeFleet } from '../utils/fleetSummary';
-import FleetSummaryBanner from '../components/FleetSummaryBanner';
+import { fleetBucket } from '../utils/fleetSummary';
 
 describe('useToast', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -196,51 +195,11 @@ describe('fleetSummary', () => {
     expect(fleetBucket({ overall_status: null, problematic_pods_count: null, ready_nodes: null, total_nodes: null })).toBe('other');
   });
 
-  it('counts every cluster once, so the buckets add up to the fleet', () => {
-    // Before part D, a Critical cluster with failing pods also counted as Warning, and the cards summed past the total.
-    const fleet = [
-      { overall_status: 'Critical', problematic_pods_count: 1, ready_nodes: 1, total_nodes: 2 },
-      { overall_status: 'Warning', problematic_pods_count: 5 },
-      { overall_status: 'Healthy', ready_nodes: 3, total_nodes: 3 },
-      { overall_status: 'Offline' },
-    ];
-    const s = summarizeFleet(fleet);
-    expect(s).toEqual({ total: 4, critical: 1, warning: 1, healthy: 1, other: 1, healthPct: 25 });
-    expect(s.critical + s.warning + s.healthy + s.other).toBe(s.total);
-  });
-
-  it('reports 0% for an empty fleet', () => {
-    expect(summarizeFleet([])).toEqual({ total: 0, critical: 0, warning: 0, healthy: 0, other: 0, healthPct: 0 });
-  });
-});
-
-describe('FleetSummaryBanner', () => {
-  it('shows the counts and opens the page behind each card', () => {
-    const onNavigate = vi.fn();
-    const clusters = [
-      { overall_status: 'Healthy', ready_nodes: 1, total_nodes: 1 },
-      { overall_status: 'Critical', ready_nodes: 1, total_nodes: 1 },
-    ];
-    render(<FleetSummaryBanner clusters={clusters} onNavigate={onNavigate} />);
-    expect(screen.getByText('2')).toBeInTheDocument();
-    expect(screen.getByText('50%')).toBeInTheDocument();
-    expect(screen.getByText('1 of 2 clusters healthy')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Critical'));
-    expect(onNavigate).toHaveBeenLastCalledWith('incidents');
-    fireEvent.click(screen.getByText('Clusters'));
-    expect(onNavigate).toHaveBeenLastCalledWith('clusters');
-    fireEvent.click(screen.getByText('Fleet health'));
-    expect(onNavigate).toHaveBeenLastCalledWith('reports');
-  });
-
-  it('waits for a cluster when the fleet is empty', () => {
-    render(<FleetSummaryBanner clusters={[]} onNavigate={vi.fn()} />);
-    expect(screen.getByText('N/A')).toBeInTheDocument();
-    expect(screen.getByText('No cluster connected')).toBeInTheDocument();
-  });
-
-  it('names the clusters that are in none of the other cards', () => {
-    render(<FleetSummaryBanner clusters={[{ overall_status: 'Offline' }, { overall_status: 'Healthy', ready_nodes: 0, total_nodes: 0 }]} onNavigate={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Clusters 2 2 without current data' })).toBeInTheDocument();
+  it('is critical as soon as one pod keeps crashing or ran out of memory, unless the cluster is offline', () => {
+    const one = { overall_status: 'Warning', problematic_pods_count: 1, ready_nodes: 1, total_nodes: 1 };
+    expect(fleetBucket({ ...one, critical_pods_count: 1 })).toBe('critical');
+    expect(fleetBucket({ ...one, critical_pods_count: 0 })).toBe('warning');
+    expect(fleetBucket({ ...one, overall_status: 'Healthy', critical_pods_count: 1 })).toBe('critical');
+    expect(fleetBucket({ ...one, overall_status: 'Offline', critical_pods_count: 1 })).toBe('other');
   });
 });

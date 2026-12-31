@@ -109,16 +109,24 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
-  test('the Overview starts with what needs attention, and opens it from the keyboard', async ({ page }) => {
+  test('the Overview says first that something needs you, and opens it from the keyboard', async ({ page }) => {
     await page.goto('/');
-    const attention = page.getByRole('region', { name: 'Needs attention' });
-    const problem = attention.getByRole('link', { name: 'CrashLoopBackOff' });
+    const attention = page.getByRole('region', { name: /problems? needs? you$/ });
+    const problem = attention.getByRole('link', { name: 'Keeps crashing', exact: true });
     await expect(problem).toBeVisible();
+    await expect(attention).toContainText('CrashLoopBackOff');
     await expect(attention).toContainText('shop/checkout-6d9f7c8b5-q2w4e on Accessibility Check Cluster');
     const top = async (locator) => (await locator.boundingBox())?.y ?? 0;
-    expect(await top(attention)).toBeLessThan(await top(page.locator('.stats-banner')));
-    expect(await top(page.locator('.stats-banner'))).toBeLessThan(await top(page.getByRole('region', { name: 'Clusters' })));
+    expect(await top(attention)).toBeLessThan(await top(page.getByRole('region', { name: 'Clusters' })));
     await problem.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/incidents\?incident=/);
+    await page.goBack();
+    // The one main button opens the same: it is the first in the list.
+    const main = page.getByRole('main').locator('.btn-primary');
+    await expect(main).toHaveCount(1);
+    expect((await main.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await main.focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/incidents\?incident=/);
   });
@@ -250,7 +258,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   test('the Overview fits a 320 px phone', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/');
-    await expect(page.getByRole('link', { name: 'CrashLoopBackOff' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Keeps crashing', exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(await page.evaluate(() => [...document.querySelectorAll('.main-content *')]
       .filter((el) => el.getBoundingClientRect().right > window.innerWidth).map((el) => el.className))).toEqual([]);
@@ -439,9 +447,9 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
-  test('the report behind the fleet health, opened from the keyboard, and the price settings one tab further', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: /Fleet health/ }).focus();
+  test('the fleet report, opened from the keyboard, and the price settings one tab further', async ({ page }) => {
+    await page.goto('/costs');
+    await page.getByRole('navigation', { name: 'Costs: pages' }).getByRole('link', { name: 'Reports' }).focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Fleet report' })).toBeVisible();
     await expectNoViolations(page);

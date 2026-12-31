@@ -36,6 +36,8 @@ _REPORT_LISTS: dict[str, Any] = {
 # What a summary is made from: the failing pods, and the deployments that decide their fix.
 SUMMARY_LISTS = ("issues", "deployments")
 
+# The failures that make a pod's incident critical, and with it the cluster it runs in.
+CRITICAL_STATUSES = ("CrashLoopBackOff", "OOMKilled")
 # The pod shown for a cluster whose agent is silent.
 SILENT_AGENT_POD = ("zelqora-agent", "outbound-daemon")
 # Error text can be pages long, and the list repeats it for every cluster. The cluster's window shows it whole.
@@ -55,7 +57,7 @@ def overview_from_telemetry(
     if lists is None:
         reasons = telemetry.get("not_checked")
         read["not_checked"] = [_short(r) for r in reasons if isinstance(r, str)][:_NOT_CHECKED_MAX] if isinstance(reasons, list) else []
-    return ClusterOverview(
+    return with_critical_count(ClusterOverview(
         cluster_id=c.id,
         name=c.name,
         provider=c.provider,
@@ -71,7 +73,13 @@ def overview_from_telemetry(
         connection_mode=c.connection_mode,
         report_every_seconds=None if c.is_mock else usual_gap(telemetry),
         **read,
-    )
+    ))
+
+
+def with_critical_count(overview: ClusterOverview) -> ClusterOverview:
+    """Counts the failing pods that are critical by themselves: a cluster is as bad as its worst problem."""
+    overview.critical_pods_count = sum(1 for issue in overview.issues if issue.status in CRITICAL_STATUSES)
+    return overview
 
 
 def show_silent_agent(c: ClusterDB, overview: ClusterOverview) -> ClusterOverview:
@@ -133,6 +141,7 @@ def top_issue(overview: ClusterOverview) -> Optional[TopIssue]:
 
 def summarize(overview: ClusterOverview) -> ClusterSummary:
     """What the cluster list shows of a cluster."""
+    with_critical_count(overview)
     fields = {name: getattr(overview, name) for name in ClusterSummary.model_fields if name != "top_issue"}
     return ClusterSummary(**fields, top_issue=top_issue(overview))
 

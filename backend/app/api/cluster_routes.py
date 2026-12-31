@@ -53,6 +53,7 @@ from app.services.cluster_overview import (
     show_silent_agent,
     summarize,
     top_issue,
+    with_critical_count,
 )
 from app.services.connected_repositories import remove_cluster_from_repositories
 from app.services.direct_collection import (
@@ -390,7 +391,7 @@ def register_cluster(
     # clusters wait for their agent's first push.) The agent token is never stored with it.
     if new_cluster.is_mock or is_direct_cluster(new_cluster):
         store_overview(new_cluster, overview, None if new_cluster.is_mock else datetime.now(timezone.utc).isoformat())
-    overview.top_issue = top_issue(overview)
+    overview.top_issue = top_issue(with_critical_count(overview))
 
     db.commit()
     response_cache.invalidate_cluster(new_id, user.org_id)

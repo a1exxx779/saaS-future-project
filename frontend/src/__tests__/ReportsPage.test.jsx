@@ -48,6 +48,13 @@ describe('the fleet report', () => {
     expect(screen.getByText('From stored incidents.')).toBeInTheDocument();
   });
 
+  it('shows the score in the colour the cluster has on the other pages', async () => {
+    serve({ [REPORT]: () => json(report({}, [{ ...CLUSTER, health_score: 92 }])), [COST]: () => json(COSTS) });
+    const crashing = { ...FLEET.clusters[0], overall_status: 'Warning', problematic_pods_count: 1, critical_pods_count: 1, ready_nodes: 2, total_nodes: 2 };
+    render(<ReportsPage {...FLEET} clusters={[crashing]} />);
+    expect((await screen.findByText('92 of 100')).className).toContain('badge-critical');
+  });
+
   it('says "Not measured" instead of a figure when nothing was measured, and makes no SLA claim', async () => {
     const none = { incident_free_pct: null, health_score: null, mean_time_to_recover_seconds: null, idle_cost_detected_usd: 0, idle_cost_measured: false, incidents_active: 2, incidents_resolved: 0, incidents_unmeasured: 1 };
     serve({

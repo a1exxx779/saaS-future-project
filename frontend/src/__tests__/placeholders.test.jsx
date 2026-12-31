@@ -127,14 +127,14 @@ describe('a table', () => {
 describe('the overview', () => {
   const panel = (clusters, count = clusters.length) => (
     <MemoryRouter>
-      <AttentionPanel clusters={clusters} clusterCount={count} searchQuery="" userEmail="ana@example.com" onOpenCluster={vi.fn()}><p>Below</p></AttentionPanel>
+      <AttentionPanel clusters={clusters} clusterCount={count} searchQuery="" userEmail="ana@example.com" onOpenCluster={vi.fn()}>{() => <p>Below</p>}</AttentionPanel>
     </MemoryRouter>
   );
   const rows = () => document.querySelectorAll('.zq-ph .zq-attn-item').length;
 
   it('has its title from the start, and as many rows as the clusters report failing', () => {
     const { rerender } = render(panel([], null));
-    expect(screen.getByRole('heading', { name: 'Needs attention' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Checking your clusters' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/^Loading the clusters…$/);
     expect(rows()).toBe(4);
     rerender(panel([cluster('a', { problematic_pods_count: 2 }), cluster('b', { overall_status: 'Offline', problematic_pods_count: 5 }), cluster('c')]));

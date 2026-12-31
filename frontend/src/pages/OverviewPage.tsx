@@ -1,11 +1,8 @@
 import AttentionPanel from '../components/AttentionPanel';
 import ClusterStates from '../components/ClusterStates';
 import FirstSteps, { canConnectClusters } from '../components/FirstSteps';
-import FleetSummaryBanner from '../components/FleetSummaryBanner';
-import HealthMatrix from '../components/HealthMatrix';
 import type { FleetCluster } from '../hooks/useClusters';
-import type { TabId, UserResponse } from '../types/api';
-import { neverReported } from '../utils/clusterState';
+import type { UserResponse } from '../types/api';
 
 export interface OverviewPageProps {
   user: UserResponse | null;
@@ -19,16 +16,15 @@ export interface OverviewPageProps {
   loadError: string;
   onRetry: () => void;
   setSelectedCluster: (cluster: FleetCluster) => void;
-  onNavigate: (page: TabId) => void;
   onConnectCluster: () => void;
   /** Adds the made-up cluster to try the app with. */
   onAddDemo: () => Promise<void>;
   onOpenDocs: () => void;
 }
 
-/** What needs attention, then the state of the fleet and how fresh it is. A panel shows only when it has something to say. */
+/** Whether something needs somebody, what it is, and then the state of each cluster. */
 export default function OverviewPage({
-  user, clusters, filteredClusters, searchQuery, loadedAt, loadError, onRetry, setSelectedCluster, onNavigate, onConnectCluster, onAddDemo, onOpenDocs,
+  user, clusters, filteredClusters, searchQuery, loadedAt, loadError, onRetry, setSelectedCluster, onConnectCluster, onAddDemo, onOpenDocs,
 }: OverviewPageProps) {
   if (!user) return <div className="zq-page-card"><p className="zq-section-note">Sign in to see your clusters.</p></div>;
 
@@ -58,13 +54,12 @@ export default function OverviewPage({
             <AttentionPanel
               clusters={filteredClusters}
               clusterCount={known ? clusters.length : null}
+              clustersOld={Boolean(loadError)}
               searchQuery={searchQuery}
               userEmail={user.email}
               onOpenCluster={setSelectedCluster}
             >
-              <FleetSummaryBanner clusters={clusters} onNavigate={onNavigate} />
-              <ClusterStates clusters={filteredClusters} searchQuery={searchQuery} onOpenCluster={setSelectedCluster} />
-              <HealthMatrix clusterCount={clusters.length} waiting={clusters.every(neverReported)} />
+              {(rows) => <ClusterStates clusters={filteredClusters} rows={rows} searchQuery={searchQuery} onOpenCluster={setSelectedCluster} />}
             </AttentionPanel>
           </>
         )}

@@ -35,24 +35,25 @@ test.beforeEach(async ({ page }) => {
   }, { t: token, u: user });
 });
 
-/** The page is no wider than the window, and the header and banner fit inside it. */
+/** The page is no wider than the window, and the header and the page's panels fit inside it. */
 async function expectShellFits(page) {
-  const { innerWidth, headerRight, bannerRight } = await page.evaluate(() => ({
+  const { innerWidth, headerRight, panelsRight } = await page.evaluate(() => ({
     innerWidth: window.innerWidth,
     headerRight: document.querySelector('.app-header-container')?.getBoundingClientRect().right ?? 0,
-    bannerRight: document.querySelector('.stats-banner')?.getBoundingClientRect().right ?? 0,
+    panelsRight: Math.max(0, ...[...document.querySelectorAll('.zq-page-card')].map((panel) => panel.getBoundingClientRect().right)),
   }));
   expect(headerRight).toBeLessThanOrEqual(innerWidth);
-  expect(bannerRight).toBeLessThanOrEqual(innerWidth);
+  expect(panelsRight).toBeLessThanOrEqual(innerWidth);
 }
 
 test.describe('phone (390 px)', () => {
   test.use({ viewport: PHONE });
 
-  test('the Overview fits the screen, with the fleet banner and no sidebar in the way', async ({ page }) => {
+  test('the Overview fits the screen, with its answer on the first screen and no sidebar in the way', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
-    await expect(page.locator('.stats-banner')).toBeVisible();
+    await expect(page.locator('#attention-title')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('region', { name: 'Clusters' })).toBeVisible();
     await expect(page.locator('#app-sidebar')).toBeHidden();
     await expectShellFits(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
@@ -70,8 +71,7 @@ test.describe('phone (390 px)', () => {
     await expect(page).toHaveURL(/\/approvals$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Approvals' })).toBeVisible();
     await expect(page.locator('#app-sidebar')).toBeHidden();
-    // The fleet banner is on the Overview only.
-    await expect(page.locator('.stats-banner')).toHaveCount(0);
+    await expect(page.locator('#attention-title')).toHaveCount(0); // the Overview's
   });
 
   test('Escape and a tap outside close the drawer', async ({ page }) => {
@@ -172,11 +172,23 @@ test.describe('desktop', () => {
     await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeInViewport({ ratio: 1 });
   });
 
-  test('the fleet banner is one row', async ({ page }) => {
+  test('the answer, its button and the clusters are on the first screen, side by side', async ({ page }) => {
+    await page.route(/\/api\/v1\/clusters(\?.*)?$/, (route) => route.fulfill({
+      json: ['eu', 'us', 'lab'].map((name, i) => ({
+        cluster_id: `c-${i}`, name, provider: 'EKS', overall_status: i ? 'Healthy' : 'Offline', total_nodes: 2, ready_nodes: 2, total_pods: 9, problematic_pods_count: 0,
+        last_checked_at: `${new Date(Date.now() - (i ? 0 : 3_600_000)).toISOString().slice(0, 19).replace('T', ' ')} UTC`, connection_mode: 'agent-push', is_mock: false,
+      })),
+    }));
     await page.goto('/');
-    await expect(page.locator('.stats-banner')).toBeVisible();
-    const tops = await page.locator('.stats-banner .stat-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-    expect(tops).toHaveLength(5);
+    const [title, button] = [page.locator('#attention-title'), page.getByRole('main').locator('.btn-primary')];
+    await expect(button).toBeInViewport({ ratio: 1 });
+    const [words, press] = await Promise.all([title.boundingBox(), button.boundingBox()]);
+    expect(press.x).toBeGreaterThanOrEqual(words.x + words.width);
+    expect(Math.abs(press.y - words.y)).toBeLessThan(40);
+    const tiles = page.locator('.zq-state');
+    await expect(tiles).toHaveCount(3);
+    await expect(tiles.last()).toBeInViewport({ ratio: 1 });
+    const tops = await tiles.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
   });
 });

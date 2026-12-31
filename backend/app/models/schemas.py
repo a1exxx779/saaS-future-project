@@ -317,6 +317,8 @@ class ClusterSummary(BaseModel):
     ready_nodes: int
     total_pods: int
     problematic_pods_count: int
+    # How many of them keep crashing or ran out of memory (services/cluster_overview.py).
+    critical_pods_count: int = 0
     top_issue: Optional[TopIssue] = None
     last_checked_at: str
     # The usual time between its agent's reports, measured; None until enough arrived (services/report_rhythm.py).
