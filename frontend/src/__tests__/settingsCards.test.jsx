@@ -51,7 +51,7 @@ describe('Prometheus and Loki', () => {
     apiFetch.mockImplementation((_, init) => json(init?.method === 'POST' ? { ...SAVED, prometheus_url: 'https://new.test', masked_prometheus_token: '' } : SAVED));
     render(<ObservabilityCard triggerToast={toast} />);
     fireEvent.change(await screen.findByLabelText('Prometheus address'), { target: { value: 'https://new.test' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save these settings' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Prometheus and Loki settings saved.', 'success'));
     expect(posted(URL)[0]).toMatchObject({ prometheus_url: 'https://new.test', prometheus_auth_token: null, query_window_minutes: 15 });
     expect(screen.getByLabelText('Prometheus token (optional)')).toHaveValue('');
@@ -61,7 +61,7 @@ describe('Prometheus and Loki', () => {
     apiFetch.mockImplementation(() => json({ detail: 'busy' }, 503));
     render(<ObservabilityCard />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn\'t load the Prometheus and Loki settings: busy');
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save these settings' })).toBeNull();
   });
 });
 

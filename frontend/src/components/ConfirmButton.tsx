@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 
@@ -7,6 +7,8 @@ export interface ConfirmButtonProps {
   action: string;
   /** What it is done to, for a screen reader. */
   name: string;
+  /** What happens once it is confirmed, in a sentence or two. Shown while it asks. */
+  what: string;
   onConfirm: () => void;
   disabled?: boolean;
   /** On the button that does it, when "Confirm …" doesn't read well. */
@@ -16,13 +18,14 @@ export interface ConfirmButtonProps {
 }
 
 /** A button for what can't be undone: the first press asks, with the keyboard on the way out. */
-export default function ConfirmButton({ action, name, onConfirm, disabled = false, confirm = `Confirm ${action.toLowerCase()}`, icon }: ConfirmButtonProps) {
+export default function ConfirmButton({ action, name, what, onConfirm, disabled = false, confirm = `Confirm ${action.toLowerCase()}`, icon }: ConfirmButtonProps) {
   const [asking, setAsking] = useState(false);
+  const note = useId();
   const touched = useRef(false);
   const start = useRef<HTMLButtonElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (touched.current) (asking ? keep : start).current?.focus();
+    if (touched.current) (asking ? cancel : start).current?.focus();
   }, [asking]);
   const ask = (next: boolean) => {
     touched.current = true;
@@ -39,10 +42,11 @@ export default function ConfirmButton({ action, name, onConfirm, disabled = fals
   }
   return (
     <>
-      <button type="button" className={look} aria-label={`${confirm} ${name}`} onClick={() => { ask(false); onConfirm(); }} disabled={disabled}>
+      <p id={note} className="zq-confirm-what">{what}</p>
+      <button type="button" className={look} aria-label={`${confirm} ${name}`} aria-describedby={note} onClick={() => { ask(false); onConfirm(); }} disabled={disabled}>
         {confirm}
       </button>
-      <button ref={keep} type="button" className="btn btn-secondary zq-btn-sm" onClick={() => ask(false)}>Keep</button>
+      <button ref={cancel} type="button" className="btn btn-secondary zq-btn-sm" aria-describedby={note} onClick={() => ask(false)}>Cancel</button>
     </>
   );
 }

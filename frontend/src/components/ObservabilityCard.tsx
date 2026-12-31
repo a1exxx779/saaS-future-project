@@ -119,7 +119,7 @@ export default function ObservabilityCard({ triggerToast }: { triggerToast?: Tri
           </div>}
           {results.map(({ ok, text }) => <p key={text} className={ok ? 'zq-form-ok' : 'zq-form-error'} role={ok ? 'status' : 'alert'}>{text}</p>)}
           <div className="zq-row-wrap">
-            <button type="submit" className="btn btn-secondary" disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+            <button type="submit" className="btn btn-secondary" disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save these settings'}</button>
             {(form.promOn || form.lokiOn) && (
               <button type="button" className="btn btn-secondary" onClick={verify} disabled={busy !== '' || !((form.promOn && form.promUrl.trim()) || (form.lokiOn && form.lokiUrl.trim()))}>{busy === 'test' ? 'Testing…' : 'Test the connection'}</button>
             )}

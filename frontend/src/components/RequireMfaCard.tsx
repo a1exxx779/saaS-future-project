@@ -38,7 +38,7 @@ export default function RequireMfaCard({ security, triggerToast }: { security: A
             </div>
             {required
               ? <button type="button" className="btn btn-secondary" onClick={() => change(false)} disabled={busy}>Make it optional</button>
-              : <div className="zq-row-actions"><ConfirmButton action="Require it" confirm="Yes, require it" name="for every member" icon={<ShieldCheck size={12} aria-hidden="true" />} onConfirm={() => change(true)} disabled={busy} /></div>}
+              : <div className="zq-row-actions"><ConfirmButton action="Require it" confirm="Yes, require it" name="for every member" what="From now on, nobody signs in with only a password. You can make it optional again." icon={<ShieldCheck size={12} aria-hidden="true" />} onConfirm={() => change(true)} disabled={busy} /></div>}
           </>
         ) : security.error
           ? <LoadProblem what="the two-factor rule" error={security.error} onRetry={security.reload} />

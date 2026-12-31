@@ -34,8 +34,8 @@ describe('alerts from other tools', () => {
     const toast = vi.fn();
     render(<InboundTokensCard user={{ role: 'admin' }} triggerToast={toast} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke On-call' }));
-    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Revoke On-call' })).toHaveFocus();
     expect(sent('DELETE')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Revoke On-call' }));

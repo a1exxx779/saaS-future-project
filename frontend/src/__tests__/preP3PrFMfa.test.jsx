@@ -56,7 +56,7 @@ describe('PR F: MFA sign-in, enrollment and org controls', () => {
       jsonRes({ detail: [{ msg: 'Value error, Password must be at least 12 characters long.' }] }, false, 422)
     );
     render(<AuthModal onClose={vi.fn()} onAuthSuccess={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
     fireEvent.change(document.querySelector('input[type="email"]'), { target: { value: 'a@b.io' } });
     fireEvent.change(document.querySelector('input[type="password"]'), { target: { value: 'x' } });
     fireEvent.submit(document.querySelector('form'));

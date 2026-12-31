@@ -151,10 +151,10 @@ describe('Settings: your own AI', () => {
   it('takes a model by its name, and offers the ones the provider lists', async () => {
     server({ aiConfig: { ...SAVED_GROQ, masked_api_key: '' } });
     await renderSettings();
-    expect(screen.getByRole('button', { name: 'Look up' })).toBeDisabled(); // no key yet
+    expect(screen.getByRole('button', { name: 'Look up models' })).toBeDisabled(); // no key yet
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'gsk_new' } });
     apiFetch.mockImplementation(() => json({ models: ['a/one', 'b/two'] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Look up models' }));
     await waitFor(() => expect([...document.querySelectorAll('datalist option')].map((o) => o.value)).toEqual(['a/one', 'b/two']));
     // Looking them up doesn't change the one in use.
     expect(screen.getByLabelText('Model')).toHaveValue('openai/gpt-oss-120b');

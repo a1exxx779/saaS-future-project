@@ -3,14 +3,8 @@ import type { Dispatch, SetStateAction } from 'react';
 import { soundFx } from '../utils/audioFx';
 import type { AlertPersona } from '../utils/audioFx';
 import type { Toast, ToastType, TriggerToast } from './useToast';
-import { otherKind } from '../utils/problemKind';
 
 export type SoundTest = 'siren' | 'heal' | 'orbit' | 'click' | 'success';
-
-interface ClusterIssues {
-  name?: string;
-  top_issue?: { pod_name?: string; status?: string; namespace?: string } | null;
-}
 
 export interface UseAlertsResult {
   alertToast: Toast | null;
@@ -22,7 +16,7 @@ export interface UseAlertsResult {
   handleSoundTest: (soundType: SoundTest | string) => Promise<void>;
 }
 
-export function useAlerts(clusters: ClusterIssues[] | null = [], externalTriggerToast: TriggerToast | null = null): UseAlertsResult {
+export function useAlerts(externalTriggerToast: TriggerToast | null = null): UseAlertsResult {
   const [alertToast, setAlertToast] = useState<Toast | null>(null);
   const [sirenActive, setSirenActive] = useState(false);
   const [alertPersona, setAlertPersona] = useState<AlertPersona>(() => localStorage.getItem('zelqora_alert_persona') || 'devops_witty');
@@ -61,20 +55,9 @@ export function useAlerts(clusters: ClusterIssues[] | null = [], externalTrigger
       soundFx.playSuccess();
     }
 
-    const activeClusters = clusters || [];
-    if (activeClusters.length === 0) {
-      triggerToast("Sound test played. No clusters are connected yet.", "info");
-      return;
-    }
-
-    const failing = activeClusters.find((c) => c.top_issue);
-    if (failing?.top_issue) {
-      const topIssue = failing.top_issue;
-      triggerToast(`Sound test played. Top live issue: ${(otherKind(topIssue.status) || 'pod').toLowerCase()} ${topIssue.pod_name} is ${topIssue.status} in ${topIssue.namespace} (${failing.name}).`, "warning");
-    } else {
-      soundFx.playOrbitPing();
-      triggerToast(`Sound test played. All ${activeClusters.length} connected cluster(s) are healthy.`, "success");
-    }
+    // Without a sound there is nothing to hear: say why.
+    if (soundFx.soundEnabled) triggerToast('The sound was played.', 'info');
+    else triggerToast('Sounds are off in this browser. Turn them on in your account menu, at the top right.', 'warning');
   };
 
   return {

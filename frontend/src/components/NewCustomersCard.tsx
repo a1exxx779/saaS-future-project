@@ -96,7 +96,7 @@ export default function NewCustomersCard({ invites, triggerToast, actions }: New
     { key: 'until', title: 'Valid until', sort: 'desc', className: 'zq-table-short', cell: (i) => formatTime(i.expires_at) },
     {
       key: 'actions', title: 'Actions', cell: (i) => (i.used_at ? <span className="zq-inc-muted">None</span> : (
-        <div className="zq-row-actions"><ConfirmButton action="Withdraw" name={`the invite for ${i.org_name}`} onConfirm={() => withdraw(i)} /></div>
+        <div className="zq-row-actions"><ConfirmButton action="Withdraw" name={`the invite for ${i.org_name}`} what="Nobody can start an organization with this invite any more. You can create a new one." onConfirm={() => withdraw(i)} /></div>
       )),
     },
   ];

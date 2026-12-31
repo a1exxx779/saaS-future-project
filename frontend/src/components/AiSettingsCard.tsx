@@ -181,8 +181,8 @@ export default function AiSettingsCard({ triggerToast }: { triggerToast?: Trigge
                     placeholder={form.provider === 'azure_openai' ? 'Your deployment name' : preset.defaultModel || 'Model id'}
                     value={form.model} onChange={(e) => { set({ model: e.target.value }); setTest(null); }}
                   />
-                  <button type="button" className="btn btn-secondary" onClick={lookUp} disabled={busy !== '' || needsKey} title="Look up the models this service offers">
-                    <RefreshCw size={14} aria-hidden="true" /> {busy === 'models' ? 'Looking up…' : 'Look up'}
+                  <button type="button" className="btn btn-secondary" onClick={lookUp} disabled={busy !== '' || needsKey}>
+                    <RefreshCw size={14} aria-hidden="true" /> {busy === 'models' ? 'Looking up…' : 'Look up models'}
                   </button>
                 </div>
                 <datalist id={`${ids}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>

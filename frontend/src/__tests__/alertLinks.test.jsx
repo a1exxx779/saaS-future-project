@@ -72,7 +72,7 @@ describe('coming back from an identity provider', () => {
     provider(false);
     sessionStorage.setItem(RETURN_TO_KEY, LINK);
     const visited = visit(`${OIDC_CALLBACK_PATH}?code=c&state=alert-link-3`);
-    await waitFor(() => expect(visited.toast).toHaveBeenCalledWith('OIDC SSO Error: Refused.', 'error'));
+    await waitFor(() => expect(visited.toast).toHaveBeenCalledWith('Single sign-on failed: Refused.', 'error'));
     expect(visited.session().token).toBeNull();
     expect(visited.address()).toBe(LINK);
   });

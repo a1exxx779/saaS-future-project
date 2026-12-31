@@ -151,7 +151,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     await page.getByRole('button', { name: 'Add destination' }).click();
     await page.getByRole('button', { name: `Revoke ${long}` }).click();
     await expect(page.getByRole('button', { name: `Confirm revoke ${long}` })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Cancel', description: /can’t reach ZELQORA any more/ })).toBeFocused();
     await page.getByRole('button', { name: 'Add a tool' }).click();
     const form = page.getByRole('form', { name: 'New token for a tool' });
     await form.getByLabel('Tool').selectOption('slack');
@@ -210,7 +210,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
 
     await page.goto('/organization');
     await page.getByRole('button', { name: `Remove ${long}` }).click();
-    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await page.getByRole('button', { name: 'Create invite' }).click();
     await expect(page.getByTestId('invite-token')).toBeVisible();
     await expect(page.getByText('Expired')).toBeVisible();
@@ -459,7 +459,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       const cutOff = await dialog.evaluate((el) => [...el.querySelectorAll('td, th, p, li, button')].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).map((x) => x.textContent));
       expect(cutOff).toEqual([]);
 
-      await table.getByRole('link', { name: 'CrashLoopBackOff' }).first().focus();
+      await table.getByRole('link', { name: 'Keeps crashing' }).first().focus();
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/incidents\?incident=/);
       await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -731,7 +731,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       await page.getByRole('button', { name: 'Sign in with SSO' }).click();
       await expect(page.getByLabel('Organization ID')).toBeVisible();
       await expectNoViolations(page);
-      await page.getByRole('button', { name: 'Register' }).click();
+      await page.getByRole('button', { name: 'Create an account' }).click();
       await page.getByRole('button', { name: 'Create account' }).scrollIntoViewIfNeeded();
       await expect(page.getByRole('button', { name: 'Create account' })).toBeInViewport();
       await expectNoViolations(page);

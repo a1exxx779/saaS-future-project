@@ -268,7 +268,7 @@ describe('useClusters', () => {
       serve({ 'POST /api/v1/clusters': json({ detail: 'Cluster limit reached' }, 402) });
       await act(async () => { outcome = await result.current.handleAddCluster({ name: 'more' }); });
       expect(outcome).toEqual({ success: false, error: 'Cluster limit reached' });
-      expect(toast).toHaveBeenLastCalledWith('Validation Error: Cluster limit reached', 'error');
+      expect(toast).toHaveBeenLastCalledWith('The cluster wasn’t added: Cluster limit reached', 'error');
       expect(result.current.clusters).toHaveLength(3);
     });
 
@@ -313,7 +313,7 @@ describe('useClusters', () => {
       await act(() => result.current.handleDeleteCluster('c-prod'));
       await act(() => result.current.handleDeleteCluster('c-staging'));
       expect(result.current.clusters).toEqual([]);
-      expect(toast).toHaveBeenLastCalledWith('Cluster disconnected and removed from fleet.', 'success');
+      expect(toast).toHaveBeenLastCalledWith('The cluster was removed.', 'success');
     });
 
     it('keeps a cluster whose delete was refused, and says why', async () => {

@@ -187,7 +187,7 @@ export default function SendToGit({ fix, decisions, describedBy }: SendToGitProp
       </button>
       {fix.status === 'REGRESSED' ? (
         <span id={why} className="zq-section-note">If Argo CD or Flux undid it, the fix only stays once it is in Git.</span>
-      ) : !waits && <span id={why} className="zq-visually-hidden">Keeps Argo CD or Flux from undoing the fix.</span>}
+      ) : !waits && <span id={why} className="zq-section-note">In Git too, Argo CD or Flux can’t undo the fix. You see the change before anything is sent.</span>}
       {open && <SendToGitDialog fix={fix} decisions={decisions} onClose={() => setOpen(false)} />}
     </>
   );

@@ -379,7 +379,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
                 Back
               </button>
               <button type="submit" className="btn btn-primary" disabled={submitting}>
-                <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Verifying...' : 'Verify'}
+                <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Verifying…' : 'Verify'}
               </button>
             </div>
           </form>
@@ -417,7 +417,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
             Change address
           </button>
           <button type="button" className="btn btn-primary" onClick={handleResend} disabled={submitting}>
-            <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending...' : 'Send again'}
+            <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending…' : 'Send again'}
           </button>
         </div>
       </Frame>
@@ -452,7 +452,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
               Back to sign in
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Confirming...' : 'Confirm and sign in'}
+              <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Confirming…' : 'Confirm and sign in'}
             </button>
           </div>
         </form>
@@ -484,7 +484,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
               Back to sign in
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending...' : 'Send link'}
+              <Mail size={16} aria-hidden="true" /> {submitting ? 'Sending…' : 'Send link'}
             </button>
           </div>
         </form>
@@ -540,7 +540,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
               Back to sign in
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Saving...' : 'Change password'}
+              <ShieldCheck size={16} aria-hidden="true" /> {submitting ? 'Saving…' : 'Change password'}
             </button>
           </div>
         </form>
@@ -600,7 +600,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
                   id="invite-token"
                   type="text"
                   className="form-input"
-                  placeholder={inviteOnly ? 'zq_inv_...' : 'zq_inv_... (leave blank for new org)'}
+                  placeholder={inviteOnly ? 'zq_inv_…' : 'zq_inv_... (leave blank for new org)'}
                   value={inviteToken}
                   onChange={(e) => setInviteToken(e.target.value)}
                   required={inviteOnly}
@@ -653,7 +653,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
 
         <button type="submit" className="btn btn-primary zq-auth-wide" disabled={submitting}>
           <ShieldCheck size={18} aria-hidden="true" />
-          <span>{submitting ? 'One moment...' : (isLogin ? 'Sign in' : 'Create account')}</span>
+          <span>{submitting ? 'One moment…' : (isLogin ? 'Sign in' : 'Create account')}</span>
         </button>
       </form>
 
@@ -673,7 +673,7 @@ export default function AuthModal({ onClose = () => {}, onAuthSuccess, onRefused
           onClick={() => { setIsLogin(!isLogin); setErrorMsg(''); }}
           disabled={submitting}
         >
-          {isLogin ? 'Register' : 'I have an account'}
+          {isLogin ? 'Create an account' : 'I have an account'}
         </button>
         {demoLoginEnabled && (
           <button

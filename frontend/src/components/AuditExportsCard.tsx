@@ -199,9 +199,9 @@ export default function AuditExportsCard({ triggerToast }: { triggerToast?: Trig
     {
       key: 'actions', title: 'Actions', cell: (i) => (
         <div className="zq-row-actions">
-          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => test(i)} disabled={busy === i.id} aria-label={`Send test event to ${i.name}`}><Send size={12} aria-hidden="true" /> Send test event</button>
+          <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => test(i)} disabled={busy === i.id} aria-label={`Send a test to ${i.name}`}><Send size={12} aria-hidden="true" /> Send a test</button>
           <button type="button" className="btn btn-secondary zq-btn-sm" onClick={() => show(i)} aria-label={`Edit ${i.name}`}><Pencil size={12} aria-hidden="true" /> Edit</button>
-          <ConfirmButton action="Delete" name={i.name} onConfirm={() => remove(i)} disabled={busy === i.id} />
+          <ConfirmButton action="Delete" name={i.name} what={`New entries are no longer sent to ${i.name}. The audit log here stays complete.`} onConfirm={() => remove(i)} disabled={busy === i.id} />
         </div>
       ),
     },

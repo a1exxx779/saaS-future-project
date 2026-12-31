@@ -38,12 +38,12 @@ export function useFixDecisions(onChanged: () => void, triggerToast?: TriggerToa
         else triggerToast?.('Fix approved. The agent runs it with its next report.', 'success');
         onChanged();
       } else {
-        triggerToast?.(data.detail || `Failed to ${decision} action.`, 'error');
+        triggerToast?.(data.detail || `Couldn’t ${decision} the fix: the server answered ${res.status}.`, 'error');
         // 409: the fix expired instead (its error went away, the workload changed, or it waited too long).
         if (res.status === 409) onChanged();
       }
     } catch {
-      triggerToast?.(`Failed to ${decision} action.`, 'error');
+      triggerToast?.(`Couldn’t ${decision} the fix: the server can’t be reached.`, 'error');
     } finally {
       decidingNow.current.delete(actionId);
       setDeciding((prev) => without(prev, actionId));

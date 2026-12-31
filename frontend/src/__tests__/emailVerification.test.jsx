@@ -35,7 +35,7 @@ function openModal(props = {}) {
 const fill = (label, value) => fireEvent.change(label, { target: { value } });
 
 function signUp() {
-  fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
   fill(screen.getByPlaceholderText('e.g. Alex Morgan'), 'Ana Pop');
   fill(screen.getByPlaceholderText('devops@company.com'), 'ana@acme.test');
   fill(screen.getByPlaceholderText('••••••••••••'), PASSWORD);
@@ -166,7 +166,7 @@ describe('A forgotten password', () => {
   it('is not offered while signing up', () => {
     serve({});
     openModal();
-    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
     expect(screen.queryByRole('button', { name: 'Forgot password?' })).toBeNull();
   });
 

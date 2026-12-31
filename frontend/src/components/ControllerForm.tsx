@@ -135,8 +135,8 @@ export default function ControllerForm({ onSaved }: { onSaved: () => void }) {
       </div>
       <p className="zq-section-note">Tokens are stored encrypted.</p>
       <div className="zq-row-wrap">
-        <button type="submit" className="btn btn-primary" disabled={busy !== ''}>{busy === 'saving' ? 'Saving…' : 'Save'}</button>
-        <button type="button" className="btn btn-secondary" disabled={busy !== ''} onClick={test}>{busy === 'testing' ? 'Testing…' : 'Test connection'}</button>
+        <button type="submit" className="btn btn-primary" disabled={busy !== ''}>{busy === 'saving' ? 'Saving…' : 'Save these settings'}</button>
+        <button type="button" className="btn btn-secondary" disabled={busy !== ''} onClick={test}>{busy === 'testing' ? 'Testing…' : 'Test the connection'}</button>
         {message && <span role={message.ok ? 'status' : 'alert'} className={message.ok ? 'zq-form-ok' : 'zq-form-error'}>{message.text}</span>}
       </div>
     </form>

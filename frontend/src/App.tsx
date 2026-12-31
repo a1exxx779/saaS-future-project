@@ -126,7 +126,7 @@ export default function App() {
     alertPersona,
     setAlertPersona,
     handleSoundTest,
-  } = useAlerts(clusters, triggerToast);
+  } = useAlerts(triggerToast);
   const { address, navigateToTab: goToTab } = useUrlRouter({
     activeTab,
     setActiveTab,
