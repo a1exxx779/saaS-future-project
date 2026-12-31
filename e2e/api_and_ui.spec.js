@@ -231,7 +231,7 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
       ['Approvals', '#app-sidebar a[href="/approvals"]'],
       ['Search', '.header-search-bar'],
       ['Copilot', '#copilot-button'],
-      ['More', '.header-more-btn'],
+      ['Help', '#app-sidebar a[href="/faq"]'],
     ]) {
       await tour.getByRole('button', { name: 'Next' }).click();
       await expect(tour.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -271,28 +271,29 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
   test('The setup guide opens', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    await page.getByRole('button', { name: 'More tools' }).click();
-    await page.getByRole('menuitem', { name: 'Setup guide' }).click();
-    await expect(page.getByText('Setup guide', { exact: true })).toBeVisible();
+    await page.locator('.sidebar-item').filter({ hasText: 'HELP' }).click();
+    await page.getByRole('button', { name: 'Setup guide' }).click();
+    await expect(page.getByRole('dialog', { name: 'Setup guide' })).toBeVisible();
     await expect(page.getByText('Quickstart (Helm or script)')).toBeVisible();
   });
 
   test('Terminal modal opens and executes commands', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
-    const terminalBtn = page.getByRole('button', { name: /Terminal/i });
-    await terminalBtn.click();
+    await page.getByRole('button', { name: /account and tools$/ }).click();
+    await page.getByRole('menuitem', { name: 'Terminal' }).click();
     await expect(page.getByRole('dialog', { name: 'Terminal' })).toBeVisible();
   });
 
-  test('The Reports page shows the measured report, per cluster, and the idle costs', async ({ page }) => {
-    await page.goto('/reports');
+  test('Costs shows the idle costs, and its Reports tab the measured report, per cluster', async ({ page }) => {
+    await page.goto('/costs');
     await ensureReady(page);
+    await expect(page.getByRole('heading', { name: 'Idle costs' })).toBeVisible();
+    await expect(page.getByText('Estimated idle cost')).toBeVisible();
+    await page.locator('.zq-page-tabs').getByRole('link', { name: 'Reports' }).click();
     await expect(page.getByRole('heading', { name: 'Fleet report' })).toBeVisible();
     await expect(page.getByText('Incident-free time').first()).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Average time to recover' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Idle costs' })).toBeVisible();
-    await expect(page.getByText('Estimated idle cost')).toBeVisible();
     await expect(page.getByText(/Fleet SLA Uptime/i)).toHaveCount(0);
   });
 

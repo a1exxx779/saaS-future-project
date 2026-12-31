@@ -18,6 +18,7 @@ import AuditPage from '../pages/AuditPage';
 import GitOpsPage from '../pages/GitOpsPage';
 import IncidentsPage from '../pages/IncidentsPage';
 import OrgAdminPage from '../pages/OrgAdminPage';
+import CostsPage from '../pages/CostsPage';
 import ReportsPage from '../pages/ReportsPage';
 import RunbooksPage from '../pages/RunbooksPage';
 import SettingsPage from '../pages/SettingsPage';
@@ -152,7 +153,8 @@ describe('the overview', () => {
 const PAGES = {
   Incidents: { page: <IncidentsPage clusters={FLEET} user={ADMIN} searchQuery="" />, words: /^Loading incidents…$/ },
   Approvals: { page: <ApprovalsPage clusters={FLEET} user={ADMIN} />, words: /^Loading the approvals…$/ },
-  Reports: { page: <ReportsPage clusters={FLEET} user={ADMIN} setSelectedCluster={vi.fn()} />, words: /^Loading the report…$/ },
+  Costs: { page: <CostsPage clusters={FLEET} user={ADMIN} setSelectedCluster={vi.fn()} />, words: /^Loading the idle costs…$/ },
+  Reports: { page: <ReportsPage clusters={FLEET} setSelectedCluster={vi.fn()} />, words: /^Loading the report…$/ },
   Runbooks: { page: <RunbooksPage clusters={FLEET} user={ADMIN} />, words: /^Loading the runbooks…$/ },
   'the audit log': { page: <AuditPage user={ADMIN} />, words: /^Loading the audit entries…$/ },
   Organization: { page: <OrgAdminPage user={ADMIN} />, words: /^Loading the plan…$/ },

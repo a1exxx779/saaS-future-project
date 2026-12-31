@@ -13,6 +13,7 @@ export type TabId =
   | 'showcase'
   | 'clusters'
   | 'gitops'
+  | 'costs'
   | 'reports'
   | 'incidents'
   | 'approvals'

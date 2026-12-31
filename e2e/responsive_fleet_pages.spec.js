@@ -123,7 +123,8 @@ const PAGES = [
   { route: '/pods', shows: POD },
   { route: '/nodes', shows: NODE },
   { route: '/namespaces', shows: NAMESPACE },
-  { route: '/reports', shows: 'Storage no pod uses' },
+  { route: '/costs', shows: 'Storage no pod uses' },
+  { route: '/reports', shows: 'Clusters compared' },
   { route: '/resources', shows: 'New rollout' },
   { route: '/settings', shows: 'Signed in as' },
 ];

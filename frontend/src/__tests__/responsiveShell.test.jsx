@@ -32,11 +32,9 @@ function mockWindowWidth(initial) {
 }
 
 const headerProps = (overrides = {}) => ({
-  user: { email: 'oncall@example.com', role: 'admin' },
+  user: { email: 'oncall@example.com', full_name: 'Ana Pop', role: 'admin' },
   onOpenSecurityModal: vi.fn(),
   onOpenTerminalModal: vi.fn(),
-  onOpenDocsModal: vi.fn(),
-  onOpenSplashTour: vi.fn(),
   onOpenAuthModal: vi.fn(),
   onLogout: vi.fn(),
   onSearchChange: vi.fn(),
@@ -88,7 +86,7 @@ describe('page titles', () => {
       ['Clusters', 'clusters', 'nodes', 'pods', 'namespaces', 'resources', 'showcase'],
       ['Runbooks', 'runbooks'],
       ['Changes', 'gitops', 'audit'],
-      ['Reports', 'reports'],
+      ['Costs', 'costs', 'reports'],
       ['Settings', 'settings', 'organization', 'alerts'],
       ['Help', 'faq'],
     ]);
@@ -225,52 +223,67 @@ describe('Header', () => {
     expect(props.onOpenPalette).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['operator', 'viewer'])('leaves out the terminal, which the server refuses to an %s', (role) => {
-    const { rerender } = render(<Header {...headerProps({ user: { email: 'a@example.com', role } })} />);
-    expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Security' })).toBeInTheDocument();
-    rerender(<Header {...headerProps({ user: { email: 'a@example.com', role } })} viewport="phone" />);
-    fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
-    expect(screen.queryByRole('menuitem', { name: 'Terminal' })).toBeNull();
-  });
+  const openAccount = () => {
+    const button = screen.getByRole('button', { name: /account and tools$/ });
+    fireEvent.click(button);
+    return button;
+  };
+  const items = () => screen.getAllByRole('menuitem').map((el) => el.textContent);
 
-  it('on a tablet keeps the tool buttons, named, with icons only', () => {
+  it.each(['desktop', 'tablet', 'phone'])('keeps the tools in one menu, under the name of who is signed in (%s)', (viewport) => {
     const props = headerProps();
-    const { container } = render(<Header {...props} viewport="tablet" />);
-    expect(container.querySelector('header')).toHaveClass('header-tablet');
-    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
-    expect(props.onOpenTerminalModal).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Security' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull();
+    const { container } = render(<Header {...props} viewport={viewport} />);
+    expect(container.querySelector('header')).toHaveClass(`header-${viewport}`);
+    expect(screen.queryByRole('button', { name: /terminal|security|sign out/i })).toBeNull();
+    const account = openAccount();
+    expect(account).toHaveAccessibleName('Ana Pop: account and tools');
+    expect(account).toHaveTextContent('Ana Pop');
+    expect(account).toHaveAttribute('aria-expanded', 'true');
+    expect(items()).toEqual(['Terminal', 'Security checks', expect.stringMatching(/^Turn sounds o/), 'Sign out']);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+    expect(props.onOpenTerminalModal).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+    openAccount();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(props.onLogout).toHaveBeenCalledOnce();
   });
 
-  it.each(['desktop', 'tablet', 'phone'])('repeats no page of the menu (%s)', (viewport) => {
-    render(<Header {...headerProps()} viewport={viewport} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More tools' }));
-    const names = [...screen.getAllByRole('button'), ...screen.getAllByRole('menuitem')].map((el) => el.getAttribute('aria-label') || el.textContent);
-    expect(names).toEqual(expect.arrayContaining(['Terminal', 'Security', 'Setup guide', 'Product tour']));
-    expect(names.filter((name) => /gitops|reports|overview/i.test(name))).toEqual([]);
+  it.each(['operator', 'viewer'])('leaves out the terminal, which the server refuses to an %s', (role) => {
+    render(<Header {...headerProps({ user: { email: 'a@example.com', role } })} />);
+    expect(openAccount()).toHaveAccessibleName('a@example.com: account and tools');
+    expect(items()).toEqual(['Security checks', expect.stringMatching(/^Turn sounds o/), 'Sign out']);
   });
 
-  it('moves through the More menu with the arrow keys, and hands the focus back', () => {
+  it('moves through the account menu with the arrow keys, and hands the focus back', () => {
     const props = headerProps();
     render(<Header {...props} />);
-    const more = screen.getByRole('button', { name: 'More tools' });
-    fireEvent.click(more);
-    const [docs, tour, sounds] = screen.getAllByRole('menuitem');
-    expect(docs).toHaveFocus();
-    fireEvent.keyDown(docs, { key: 'ArrowDown' });
-    expect(tour).toHaveFocus();
-    fireEvent.keyDown(tour, { key: 'End' });
-    expect(sounds).toHaveFocus();
-    fireEvent.keyDown(sounds, { key: 'ArrowDown' });
-    expect(docs).toHaveFocus();
-    fireEvent.keyDown(docs, { key: 'ArrowUp' });
-    expect(sounds).toHaveFocus();
-    fireEvent.click(docs);
-    expect(props.onOpenDocsModal).toHaveBeenCalled();
+    const account = openAccount();
+    const [terminal, security, , signOut] = screen.getAllByRole('menuitem');
+    expect(terminal).toHaveFocus();
+    fireEvent.keyDown(terminal, { key: 'ArrowDown' });
+    expect(security).toHaveFocus();
+    fireEvent.keyDown(security, { key: 'End' });
+    expect(signOut).toHaveFocus();
+    fireEvent.keyDown(signOut, { key: 'ArrowDown' });
+    expect(terminal).toHaveFocus();
+    fireEvent.keyDown(terminal, { key: 'ArrowUp' });
+    expect(signOut).toHaveFocus();
+    fireEvent.click(security);
+    expect(props.onOpenSecurityModal).toHaveBeenCalled();
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(more).toHaveFocus();
+    expect(account).toHaveFocus();
+  });
+
+  it('closes the account menu with Escape and with a tap outside it', () => {
+    render(<Header {...headerProps()} />);
+    const account = openAccount();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(account).toHaveFocus();
+    openAccount();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('on a phone opens the navigation from a menu button', () => {
@@ -283,29 +296,5 @@ describe('Header', () => {
     expect(onOpenNav).toHaveBeenCalled();
     rerender(<Header {...headerProps({ onOpenNav })} viewport="phone" navOpen />);
     expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('on a phone moves the tools into one More menu', () => {
-    const props = headerProps();
-    render(<Header {...props} viewport="phone" />);
-    expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull();
-
-    const more = screen.getByRole('button', { name: 'More tools' });
-    fireEvent.click(more);
-    expect(more).toHaveAttribute('aria-expanded', 'true');
-    const items = screen.getAllByRole('menuitem').map((el) => el.textContent);
-    expect(items).toEqual(['Terminal', 'Security', 'Setup guide', 'Product tour', expect.stringMatching(/^Turn sounds o/)]);
-
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Security' }));
-    expect(props.onOpenSecurityModal).toHaveBeenCalled();
-    expect(screen.queryByRole('menu')).toBeNull();
-
-    fireEvent.click(more);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-
-    fireEvent.click(more);
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole('menu')).toBeNull();
   });
 });

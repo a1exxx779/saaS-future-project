@@ -4,7 +4,6 @@ import { apiFetch } from '../api/client';
 import Bar from '../components/Bar';
 import FleetTable, { InCluster } from '../components/FleetTable';
 import type { Column } from '../components/FleetTable';
-import IdleCosts from '../components/IdleCosts';
 import IncidentChart from '../components/IncidentChart';
 import type { IncidentDay } from '../components/IncidentChart';
 import StateBadge from '../components/StateBadge';
@@ -19,7 +18,6 @@ import type { SortValue } from '../utils/sortRows';
 import { count } from '../utils/words';
 import Placeholder, { BoxShape, TilesShape } from '../components/Placeholder';
 import '../styles/reports.css';
-import type { UserResponse } from '../types/api';
 
 interface ReportSummary {
   incident_free_pct: number | null;
@@ -64,7 +62,6 @@ interface FleetReport {
 export interface ReportsPageProps {
   clusters: FleetCluster[];
   setSelectedCluster: (cluster: FleetCluster) => void;
-  user?: Pick<UserResponse, 'role'> | null;
   triggerToast?: TriggerToast;
 }
 
@@ -135,8 +132,8 @@ function ClusterComparison({ rows, clusters, onOpen }: { rows: ReportCluster[] |
   );
 }
 
-/** The fleet's measured incidents, recovery times and fixes, per cluster, and what idle capacity costs. */
-export default function ReportsPage({ clusters, setSelectedCluster, user = null, triggerToast }: ReportsPageProps) {
+/** The fleet's measured incidents, recovery times and fixes, per cluster. */
+export default function ReportsPage({ clusters, setSelectedCluster, triggerToast }: ReportsPageProps) {
   const [report, setReport] = useState<FleetReport | null>(null);
   const [markdown, setMarkdown] = useState('');
   const [failed, setFailed] = useState(false);
@@ -271,8 +268,6 @@ export default function ReportsPage({ clusters, setSelectedCluster, user = null,
       </section>
 
       {(report || loading) && <ClusterComparison rows={rows} clusters={clusters} onOpen={setSelectedCluster} />}
-
-      <IdleCosts clusters={clusters} setSelectedCluster={setSelectedCluster} user={user} />
     </div>
   );
 }

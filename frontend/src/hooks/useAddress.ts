@@ -6,7 +6,7 @@ export const VIEW_PARAMS = [
   'q', 'state', 'sort', 'page', // the lists, and the header's search
   'status', 'since_hours', 'cluster_id', 'namespace', 'severity', 'owner', // Incidents, named after the server's parameters
   'in', 'changes_sort', 'changes_page', // Resources
-  'costs_sort', 'costs_page', // Reports
+  'costs_sort', 'costs_page', // Costs
   'action', // Audit log
   'topic', 'question', 'find', // FAQ
   'show', // the open cluster's tab

@@ -71,7 +71,7 @@ async function expectNoViolations(page, include) {
   expect(report, report.join('\n')).toEqual([]);
 }
 
-const ROUTES = ['/', '/showcase', '/clusters', '/gitops', '/reports', '/incidents', '/pods', '/nodes', '/namespaces',
+const ROUTES = ['/', '/showcase', '/clusters', '/gitops', '/costs', '/reports', '/incidents', '/pods', '/nodes', '/namespaces',
   '/resources', '/alerts', '/faq', '/audit', '/organization', '/approvals', '/runbooks', '/settings'];
 
 test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
@@ -84,20 +84,22 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
+  const ACCOUNT = /: account and tools$/;
   const DIALOGS = [
     { name: 'command palette', button: 'Go to a page or cluster Ctrl K' },
-    { name: 'Terminal', button: 'Terminal' },
-    { name: 'Security', button: 'Security' },
-    { name: 'Setup guide', button: 'More tools', item: 'Setup guide' },
-    { name: 'Product tour', button: 'More tools', item: 'Product tour' },
+    { name: 'Terminal', button: ACCOUNT, item: 'Terminal' },
+    { name: 'Security', button: ACCOUNT, item: 'Security checks' },
+    { name: 'Setup guide', from: '/faq', button: 'Setup guide' },
+    { name: 'Product tour', from: '/faq', button: 'Product tour' },
+    { name: 'Keyboard shortcuts', from: '/faq', button: 'Keyboard shortcuts' },
   ];
-  for (const { name, button, item } of DIALOGS) {
+  for (const { name, from = '/', button, item } of DIALOGS) {
     test(`dialog: ${name}`, async ({ page }) => {
-      await page.goto('/');
+      await page.goto(from);
       await page.waitForLoadState('networkidle');
       await page.getByRole('button', { name: button, exact: true }).click();
       if (item) {
-        await expectNoViolations(page, '.header-more');
+        await expectNoViolations(page, '.header-account');
         await page.getByRole('menuitem', { name: item }).click();
       }
       const dialog = page.getByRole('dialog').first();
@@ -437,11 +439,15 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
     });
   }
 
-  test('the report behind the fleet health, opened from the keyboard, with the price settings', async ({ page }) => {
+  test('the report behind the fleet health, opened from the keyboard, and the price settings one tab further', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Fleet health/ }).focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Fleet report' })).toBeVisible();
+    await expectNoViolations(page);
+    await page.getByRole('navigation', { name: 'Costs: pages' }).getByRole('link', { name: 'Costs' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/costs$/);
     await page.getByRole('button', { name: 'Price settings' }).click();
     await expect(page.getByRole('form', { name: 'Price settings' })).toBeVisible();
     await page.getByText('The prices behind the estimate').click();

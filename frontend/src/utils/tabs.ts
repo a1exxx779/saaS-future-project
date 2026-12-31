@@ -6,6 +6,7 @@ export const VALID_TABS: ReadonlySet<string> = new Set<TabId>([
   'showcase',
   'clusters',
   'gitops',
+  'costs',
   'reports',
   'incidents',
   'approvals',

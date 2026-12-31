@@ -107,11 +107,18 @@ test.describe('phone (390 px)', () => {
     }
   });
 
-  test('the header tools are in the More menu', async ({ page }) => {
+  test('the account menu has the tools, big enough for a finger', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: 'More tools' }).click();
-    await page.getByRole('menuitem', { name: 'Setup guide' }).click();
-    await expect(page.getByText('Setup guide', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /account and tools$/ }).click();
+    const items = page.getByRole('menuitem');
+    await expect(items.last()).toHaveText('Sign out');
+    for (const box of await items.evaluateAll((all) => all.map((item) => item.getBoundingClientRect().toJSON()))) {
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(PHONE.width);
+    }
+    await page.getByRole('menuitem', { name: 'Security checks' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
   });
 
   // Each on-call page's own content: responsive_pages.spec.js.
@@ -120,13 +127,13 @@ test.describe('phone (390 px)', () => {
 test.describe('tablet (1024 px)', () => {
   test.use({ viewport: TABLET });
 
-  test('the sidebar is an icon rail and the header tools keep their names', async ({ page }) => {
+  test('the sidebar is an icon rail and the account menu keeps its name', async ({ page }) => {
     await page.goto('/clusters');
     const rail = page.locator('#app-sidebar');
     await expect(rail).toBeVisible();
     expect((await rail.boundingBox())?.width).toBeLessThanOrEqual(80);
     await expect(page.getByRole('link', { name: 'Approvals' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Terminal' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /account and tools$/ })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Clusters' })).toBeVisible();
     await expectShellFits(page);
   });

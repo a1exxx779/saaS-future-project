@@ -8,12 +8,13 @@ import { usd } from '../utils/money';
 import type { SortValue } from '../utils/sortRows';
 import { formatCores, formatMemory } from '../utils/usage';
 import { count } from '../utils/words';
-import Bar from './Bar';
-import FleetTable, { InCluster } from './FleetTable';
-import type { Column } from './FleetTable';
-import Placeholder, { TilesShape } from './Placeholder';
+import Bar from '../components/Bar';
+import FleetTable, { InCluster } from '../components/FleetTable';
+import type { Column } from '../components/FleetTable';
+import Placeholder, { TilesShape } from '../components/Placeholder';
+import '../styles/reports.css';
 
-const PricingSettings = lazy(() => import('./PricingSettings'));
+const PricingSettings = lazy(() => import('../components/PricingSettings'));
 
 interface ProviderRate {
   label: string;
@@ -51,7 +52,7 @@ interface CostReport {
   leaks?: CostLeak[];
 }
 
-export interface IdleCostsProps {
+export interface CostsPageProps {
   clusters: FleetCluster[];
   setSelectedCluster: (cluster: FleetCluster) => void;
   user?: Pick<UserResponse, 'role'> | null;
@@ -78,7 +79,7 @@ const SORT_BY: Record<string, (leak: CostLeak) => SortValue> = {
 };
 
 /** What unused CPU, memory and storage costs, estimated from what the agents report, and what to do about it. */
-export default function IdleCosts({ clusters, setSelectedCluster, user = null }: IdleCostsProps) {
+export default function CostsPage({ clusters, setSelectedCluster, user = null }: CostsPageProps) {
   const role = (user?.role || '').toLowerCase();
   const isAdmin = role === 'admin';
   const [report, setReport] = useState<CostReport | null>(null);
@@ -138,7 +139,7 @@ export default function IdleCosts({ clusters, setSelectedCluster, user = null }:
   ];
 
   return (
-    <>
+    <div className="zq-stack-lg">
       <section className="zq-page-card" aria-labelledby="idle-costs-title">
         <div className="zq-between zq-section-head">
           <div className="zq-panel-title">
@@ -225,6 +226,6 @@ export default function IdleCosts({ clusters, setSelectedCluster, user = null }:
           empty={!measured ? 'Nothing could be measured, so nothing was checked.' : unmeasured > 0 ? 'Nothing idle was found in what could be measured.' : 'Nothing idle was found.'}
         />
       )}
-    </>
+    </div>
   );
 }

@@ -122,6 +122,33 @@ describe('App', () => {
       expect(screen.getAllByRole('navigation')).toHaveLength(1);
     });
 
+    it.each([
+      ['/reports?costs_sort=cluster', '/costs?costs_sort=cluster', 'Costs'],
+      ['/reports?costs_page=2&cluster=c-prod', '/costs?costs_page=2&cluster=c-prod', 'Costs'],
+      ['/reports?sort=health', '/reports?sort=health', 'Reports'],
+    ])('a link from before the costs had their own page still opens what it names: %s', async (link, opened, title) => {
+      mount(link);
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title));
+      expect(location()).toBe(opened);
+    });
+
+    it('offers the guides on the Help page', async () => {
+      mount('/faq');
+      for (const [guide, dialog] of [['Setup guide', 'Setup guide'], ['Product tour', 'Product tour'], ['Keyboard shortcuts', 'Keyboard shortcuts']]) {
+        fireEvent.click(within(await screen.findByRole('region', { name: 'Guides' })).getByRole('button', { name: guide }));
+        expect(await screen.findByRole('dialog', { name: dialog })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+    });
+
+    it('does not offer the keyboard shortcuts on a phone', async () => {
+      vi.stubGlobal('matchMedia', (query) => ({ matches: query.startsWith('(max-width'), media: query, addEventListener() {}, removeEventListener() {} }));
+      mount('/faq');
+      const guides = within(await screen.findByRole('region', { name: 'Guides' })).getAllByRole('button').map((button) => button.textContent);
+      expect(guides).toEqual(['Setup guide', 'Product tour']);
+    });
+
     it('filters the clusters with the header search', async () => {
       mount('/clusters');
       expect(await screen.findByText('staging-us')).toBeInTheDocument();
@@ -161,14 +188,15 @@ describe('App', () => {
       mount();
       const press = (extra = {}) => fireEvent.keyDown(window, { key: 'k', ctrlKey: true, ...extra });
       const palette = () => screen.queryByRole('dialog', { name: 'Go to a page or cluster' });
-      await screen.findByRole('button', { name: 'Sign Out' });
+      await screen.findByRole('button', { name: /account and tools$/ });
       press({ altKey: true }); // AltGr on some keyboards
       expect(palette()).toBeNull();
       press();
       await waitFor(() => expect(palette()).not.toBeNull());
       press();
       expect(palette()).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+      fireEvent.click(screen.getByRole('button', { name: /account and tools$/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Security checks' }));
       await screen.findByRole('dialog');
       press();
       expect(palette()).toBeNull();
@@ -178,7 +206,7 @@ describe('App', () => {
       localStorage.setItem('zelqora_user', JSON.stringify({ ...USER, role }));
       serve({ 'GET /api/v1/auth/me': () => json({ ...USER, role }) });
       mount();
-      await screen.findByRole('button', { name: 'Sign Out' });
+      await screen.findByRole('button', { name: /account and tools$/ });
       const event = createEvent.keyDown(window, { key: 'b', ctrlKey: true });
       fireEvent(window, event);
       expect(event.defaultPrevented).toBe(role === 'admin'); // left to the browser for everybody else
@@ -191,15 +219,16 @@ describe('App', () => {
       expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
     });
 
-    it.each([['/pods', true], ['/settings', false], ['/', true], ['/reports', false]])('has a search on %s: %s', async (path, searchable) => {
+    it.each([['/pods', true], ['/settings', false], ['/', true], ['/costs', false], ['/reports', false]])('has a search on %s: %s', async (path, searchable) => {
       mount(path);
-      await screen.findByRole('button', { name: 'Sign Out' });
+      await screen.findByRole('button', { name: /account and tools$/ });
       expect(screen.queryAllByRole('textbox', { name: /Search clusters/i })).toHaveLength(searchable ? 1 : 0);
     });
 
     it('signs out: ends the session on the server, clears the browser, and says so', async () => {
       mount();
-      fireEvent.click(await screen.findByRole('button', { name: 'Sign Out' }));
+      fireEvent.click(await screen.findByRole('button', { name: /account and tools$/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
       await waitFor(() => expect(screen.getByText('Logged out successfully.')).toBeInTheDocument());
       const logout = fetchImpl.mock.calls.find(([u]) => u === '/api/v1/auth/logout');
       expect(logout[1].headers.get('Authorization')).toBe('Bearer session-token');
@@ -226,7 +255,7 @@ describe('App', () => {
 
     it('signs out and warns when the session expires', async () => {
       mount();
-      await screen.findByRole('button', { name: 'Sign Out' });
+      await screen.findByRole('button', { name: /account and tools$/ });
       act(() => window.dispatchEvent(new Event('zelqora:session-expired')));
       expect(await screen.findByText('Session expired — please sign in again.')).toBeInTheDocument();
       expect(signInScreen()).toBeInTheDocument();
@@ -327,7 +356,7 @@ describe('App', () => {
     signIn();
     mount('/auth/reset#token=reset-token');
     expect(await screen.findByRole('dialog', { name: 'Choose a new password' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Sign Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /account and tools$/ })).toBeInTheDocument();
   });
 
   describe('SSO callback', () => {
