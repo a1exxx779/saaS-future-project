@@ -329,11 +329,11 @@ describe('the browser’s tab', () => {
     open('/incidents');
     await titled('Incidents');
     fireEvent.click(await screen.findByRole('link', { name: 'Keeps crashing' }));
-    await titled('CrashLoopBackOff: cart-0');
+    await titled('Keeps crashing: cart-0');
     act(() => go('/incidents?incident=inc-1&cluster=c-prod'));
     await titled('prod-eu');
     await back();
-    await titled('CrashLoopBackOff: cart-0');
+    await titled('Keeps crashing: cart-0');
     fireEvent.click(screen.getByRole('link', { name: 'Help' }));
     await titled('Help');
   });

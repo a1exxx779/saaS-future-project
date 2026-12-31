@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import IncidentDetail from '../components/IncidentDetail';
-import StateBadge from '../components/StateBadge';
+import IncidentState from '../components/IncidentState';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import { lastPage, usePage, useSettledSearch, useView } from '../hooks/useView';
@@ -287,14 +287,10 @@ function IncidentRow({ incident, user, to }: { incident: ListedIncident; user: U
   const fix = listedFix(incident);
   const duration = incidentDuration(incident);
   const open = incident.status === 'ACTIVE';
-  const critical = incident.severity === 'CRITICAL';
   const owner = incident.assigned_to;
   return (
     <tr>
-      <td className="zq-inc-severity">
-        {open ? <StateBadge health={critical ? 'critical' : 'warning'}>{critical ? 'Critical' : 'Warning'}</StateBadge>
-          : <><StateBadge health="healthy">Resolved</StateBadge> <span className="zq-inc-muted">{critical ? 'Was critical' : 'Was a warning'}</span></>}
-      </td>
+      <td className="zq-inc-severity"><IncidentState incident={incident} /></td>
       <td className="zq-inc-problem">
         <Link to={to} className="zq-inc-link" data-row>{title}</Link>
         {term && <> <span className="zq-attn-term">{term}</span></>}

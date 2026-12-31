@@ -4,6 +4,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import type { IncidentDetail } from '../types/api';
 import { timeAgo } from '../utils/clusterState';
 import { otherKind } from '../utils/problemKind';
+import { problemWords } from '../utils/problemWords';
 import { describeEvent, formatTime, incidentDuration, splitMessage } from '../utils/incidents';
 import { describeRemediationStatus, fixDetails } from '../utils/remediationStatus';
 import AiChecks from './AiChecks';
@@ -40,9 +41,18 @@ function Step({ number, title, reached, children, linked }: StepProps) {
 /** How the server names a diagnosis made without an AI model. */
 const BUILT_IN = 'Built-in diagnosis';
 
+/** An error as part of a sentence: "ran out of memory (OOMKilled)". One we have no words for keeps its name. */
+function inWords(status: string): string {
+  const { title, term } = problemWords(status);
+  if (title === status) return status;
+  return `${title[0].toLowerCase()}${title.slice(1)}${term ? ` (${term})` : ''}`;
+}
+
+const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
 const restarts = (count: number) => (count === 0 ? 'no restarts' : `${count} ${count === 1 ? 'restart' : 'restarts'}`);
 
-/** What the cluster shows: the error, the pod as last reported, its log, and what changed before. */
+/** What the cluster shows: the pod as last reported and what changed before, and one press away the error message, the log and the events. */
 function Evidence({ incident }: { incident: IncidentDetail }) {
   const now = useNow();
   const report = incident.pod_report;
@@ -55,13 +65,19 @@ function Evidence({ incident }: { incident: IncidentDetail }) {
   const details = issue && [
     ['Container', issue.container_name], ['Image', issue.image], ['Revision', issue.deployment_revision], ['Node', issue.node_name],
   ].filter((row): row is [string, string] => Boolean(row[1]));
+  const events = issue?.recent_events || [];
+  // What the fold holds. Without a pod in the last report, the message is all there is: then it isn't folded away.
+  const evidence = [
+    issue && message && 'error message', issue?.log_tail && 'last log lines',
+    events.length > 0 && `${events.length} Kubernetes ${events.length === 1 ? 'event' : 'events'}`, details && details.length > 0 && 'container',
+  ].filter((part): part is string => Boolean(part));
 
   return (
     <>
-      <p className="zq-inc-text zq-inc-mono">{message || 'No error message was reported.'}</p>
+      {!issue && <p className="zq-inc-text zq-inc-mono">{message || 'No error message was reported.'}</p>}
       {issue && (
-        <p className="zq-inc-text">
-          {report?.out_of_date ? 'Last seen' : 'Now'}: {issue.status}{otherKind(issue.status) ? issue.last_reason && `, ${issue.last_reason}` : `, ${restarts(issue.restart_count ?? 0)}`}.{' '}
+        <p className="zq-inc-text zq-inc-cause">
+          {report?.out_of_date ? 'Last seen' : 'Now'}: {inWords(issue.status)}{otherKind(issue.status) ? issue.last_reason && `, ${issue.last_reason}` : `, ${restarts(issue.restart_count ?? 0)}`}.{' '}
           <span className="zq-inc-muted">{report?.is_demo ? 'Demo data.' : age ? `From the cluster’s report ${age}.` : ''}</span>
         </p>
       )}
@@ -73,26 +89,34 @@ function Evidence({ incident }: { incident: IncidentDetail }) {
             : 'The cluster hasn’t reported yet.'}
         </p>
       )}
-      {details && details.length > 0 && (
-        <dl className="zq-inc-details">{details.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-      )}
       {changes.length > 0 && (
         <div className="zq-inc-changes">
           <strong>Changed before it failed</strong>
           <ul>{changes.slice(-5).map((e) => <li key={e.id}>{describeEvent(e).details} <span className="zq-inc-muted">({formatTime(e.ts)})</span></li>)}</ul>
         </div>
       )}
-      {issue?.log_tail && (
-        <details className="zq-inc-more" open>
-          <summary>Last log lines{issue.container_name ? ` of ${issue.container_name}` : ''}</summary>
-          {/* Reachable with the keyboard, because it scrolls. */}
-          <pre className="zq-inc-log" role="region" aria-label="Last log lines" tabIndex={0}>{issue.log_tail}</pre>
-        </details>
-      )}
-      {issue?.recent_events && issue.recent_events.length > 0 && (
+      {issue && evidence.length > 0 && (
         <details className="zq-inc-more">
-          <summary>Kubernetes events ({issue.recent_events.length})</summary>
-          <ul className="zq-inc-events">{issue.recent_events.map((event, i) => <li key={`${i}-${event}`}>{event}</li>)}</ul>
+          <summary>Show the evidence: {listed(evidence)}</summary>
+          <div className="zq-inc-evidence">
+            {message && <p className="zq-inc-text zq-inc-mono">{message}</p>}
+            {details && details.length > 0 && (
+              <dl className="zq-inc-details">{details.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+            )}
+            {issue.log_tail && (
+              <div>
+                <strong>Last log lines{issue.container_name ? ` of ${issue.container_name}` : ''}</strong>
+                {/* Reachable with the keyboard, because it scrolls. */}
+                <pre className="zq-inc-log" role="region" aria-label="Last log lines" tabIndex={0}>{issue.log_tail}</pre>
+              </div>
+            )}
+            {events.length > 0 && (
+              <div>
+                <strong>Kubernetes events</strong>
+                <ul className="zq-inc-events">{events.map((event, i) => <li key={`${i}-${event}`}>{event}</li>)}</ul>
+              </div>
+            )}
+          </div>
         </details>
       )}
     </>

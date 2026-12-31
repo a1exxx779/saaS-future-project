@@ -78,6 +78,10 @@ for (const width of [360, 390]) {
       await expect(link).toBeVisible();
       expect(await pageWidth(page)).toBeLessThanOrEqual(width);
       await link.click();
+      await expect(page.getByRole('region', { name: 'The fix' })).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(width);
+      const folds = page.getByRole('article').locator('summary');
+      for (let i = 0; i < await folds.count(); i += 1) await folds.nth(i).click(); // nothing in them is wider either
       await expect(page.getByRole('article').getByText('Fix queued')).toBeVisible();
       await expect(page.getByRole('region', { name: 'The fix' }).getByRole('button', { name: 'Approve' })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Ask the copilot' })).toBeVisible();

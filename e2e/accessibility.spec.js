@@ -441,7 +441,7 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/incidents\?incident=/);
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect(page.getByRole('heading', { name: 'CrashLoopBackOff' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Keeps crashing' })).toBeVisible();
       await page.goBack();
       await expect(page.getByRole('dialog').first()).toBeVisible();
     });
@@ -508,11 +508,20 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   test('an incident, opened from the list: its story, the copilot and its timeline', async ({ page }) => {
     await page.goto('/incidents');
     await page.getByRole('link', { name: 'Keeps crashing' }).first().click();
-    const incident = page.getByRole('article', { name: 'CrashLoopBackOff' });
-    await expect(incident.getByText('checkout-6d9f7c8b5-q2w4e')).toBeVisible();
-    await expect(incident.getByRole('region', { name: 'Timeline' }).getByRole('listitem').first()).toContainText('Detected');
+    const incident = page.getByRole('article', { name: 'Keeps crashing' });
+    await expect(incident.getByText('checkout-6d9f7c8b5-q2w4e').first()).toBeVisible();
     for (const step of ['What happened', 'Why', 'The fix', 'The result']) await expect(incident.getByRole('region', { name: step })).toBeVisible();
     expect(new URL(page.url()).searchParams.get('incident')).toBeTruthy();
+    await expectNoViolations(page);
+
+    // The rest is one press away, also with the keyboard.
+    const timeline = incident.getByRole('list', { name: 'Timeline' });
+    await expect(timeline).toBeHidden();
+    await expect(incident.getByRole('region', { name: 'Ask the copilot' })).toBeHidden();
+    const folds = incident.locator('summary');
+    for (let i = 0; i < await folds.count(); i += 1) await folds.nth(i).press('Enter');
+    await expect(timeline.getByRole('listitem').first()).toContainText('Detected');
+    await expect(incident.getByText('Back-off restarting failed container').first()).toBeVisible();
     await expectNoViolations(page);
 
     // The copilot answers about this incident, on its page.

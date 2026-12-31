@@ -101,10 +101,16 @@ for (const width of [320, 390]) {
       await expect(approve).toBeInViewport({ ratio: 1 });
       await expect(see).toBeHidden(); // it covers nothing of the fix
       await expect(page.locator('#incident-step-3')).toBeFocused();
+      await page.keyboard.press('Tab'); // the command and the dry run, one press away
+      await expect(page.getByText('Show the details: command')).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(approve).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(tall); // nothing jumped
 
+      // Folded, the page ends within sight of the fix; with the copilot and the timeline open it doesn't.
+      await page.getByText('Ask the copilot about this incident').click();
+      await page.getByText('Timeline (1)').click();
+      await expect(page.getByRole('region', { name: 'Ask the copilot' })).toBeVisible();
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect(see).toBeInViewport({ ratio: 1 });
       const [last, bar] = await Promise.all([page.getByRole('button', { name: 'Download postmortem' }).boundingBox(), page.locator('.zq-inc-fixbar').boundingBox()]);

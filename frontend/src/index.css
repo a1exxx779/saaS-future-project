@@ -2476,10 +2476,18 @@ select optgroup {
 }
 
 .zq-inc-head {
+  margin-bottom: 22px;
+}
+
+.zq-inc-badges {
+  margin: 0 0 8px;
+}
+
+.zq-inc-heading {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: baseline;
+  gap: 2px 10px;
 }
 
 .zq-inc-title {
@@ -2488,34 +2496,31 @@ select optgroup {
   color: var(--text-primary);
 }
 
-.zq-inc-pod {
-  margin: 4px 0 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+.zq-inc-place {
+  margin: 6px 0 0;
+  max-width: 80ch;
+  font-size: var(--text-base);
+  line-height: 1.5;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
-.zq-inc-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 14px;
-  margin: 18px 0;
-}
-
-.zq-inc-facts dt {
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-}
-
-.zq-inc-facts dd {
-  margin: 3px 0 0;
-  font-size: var(--text-sm);
+.zq-inc-place b {
+  font-weight: 600;
   color: var(--text-primary);
-  overflow-wrap: anywhere;
 }
 
-/* One incident as a story: numbered steps joined by a line, next to the copilot and the timeline */
+.zq-inc-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* One incident as a story: numbered steps joined by a line, with the copilot and the timeline one press away */
 .zq-inc-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2524,7 +2529,8 @@ select optgroup {
 
 @media (min-width: 1200px) {
   .zq-inc-columns {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+    gap: 40px;
     align-items: start;
   }
 }
@@ -2635,8 +2641,45 @@ select optgroup {
 
 .zq-inc-more summary {
   padding: 6px 0;
+  font-size: var(--text-sm);
   color: var(--text-primary);
   cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.zq-inc-more summary:hover {
+  color: var(--accent);
+}
+
+.zq-inc-evidence {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+
+.zq-inc-evidence strong {
+  color: var(--text-primary);
+}
+
+.zq-inc-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.zq-inc-fix .approval-review-wide {
+  color: var(--status-warning-fg);
+}
+
+.zq-inc-story .zq-inc-fix .zq-inc-actions .btn {
+  min-height: 44px;
+}
+
+.zq-inc-story .zq-inc-fix > .approval-review-impact,
+.zq-inc-story .zq-inc-fix > .zq-impact {
+  font-size: var(--text-sm);
 }
 
 .zq-inc-log {
@@ -2700,6 +2743,18 @@ select optgroup {
   min-width: 0;
 }
 
+.zq-inc-side > .zq-inc-more {
+  border-bottom: 1px solid var(--border-color);
+}
+
+.zq-inc-side > .zq-inc-more > summary {
+  padding: 12px 0;
+}
+
+.zq-inc-side .zq-inc-copilot {
+  margin-bottom: 14px;
+}
+
 .zq-inc-copilot {
   display: flex;
   flex-direction: column;
@@ -2724,12 +2779,6 @@ select optgroup {
 
 .zq-inc-copilot > .zq-section-note {
   padding: 2px 14px 0;
-}
-
-.zq-inc-section {
-  margin: 20px 0 6px;
-  font-size: var(--text-base);
-  color: var(--text-primary);
 }
 
 .zq-inc-text {
