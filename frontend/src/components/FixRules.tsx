@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent, SyntheticEvent } from 'react';
+import type { FormEvent, MouseEvent, SyntheticEvent } from 'react';
 import { apiFetch } from '../api/client';
 import { useClusterLoad } from '../hooks/useClusterLoad';
 import type { FleetCluster } from '../hooks/useClusters';
@@ -143,6 +143,12 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
     const isOpen = event.currentTarget.open;
     setOpen((prev) => ({ ...prev, [fold]: isOpen }));
   };
+  // The browser reports a fold (onToggle) a moment after the press. Said here at once, a Save right after closing one
+  // knows it is closed, and can open it.
+  const press = (fold: Fold) => (event: MouseEvent) => {
+    event.preventDefault();
+    setOpen((prev) => ({ ...prev, [fold]: !prev[fold] }));
+  };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -228,7 +234,7 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
               </fieldset>
 
               <details className="zq-inc-more" open={open.actions} onToggle={folds('actions')}>
-                <summary>Allowed fixes: {draft.actions.length} of {ACTIONS.length}</summary>
+                <summary onClick={press('actions')}>Allowed fixes: {draft.actions.length} of {ACTIONS.length}</summary>
                 <fieldset className="zq-fieldset" aria-label="Allowed fixes" disabled={readOnly || saving}>
                   <div className="zq-rules-choices">
                     {ACTIONS.map(({ value, note }) => (
@@ -246,7 +252,7 @@ export default function FixRules({ clusters, user, triggerToast }: FixRulesProps
               </details>
 
               <details className="zq-inc-more" open={open.limits} onToggle={folds('limits')}>
-                <summary>Limits: {limitsOf(draft)}</summary>
+                <summary onClick={press('limits')}>Limits: {limitsOf(draft)}</summary>
                 <fieldset className="zq-fieldset zq-rules-limits" aria-label="Limits" disabled={readOnly || saving}>
                   <div className="zq-field">
                     <label htmlFor="fix-namespaces">Namespaces</label>
