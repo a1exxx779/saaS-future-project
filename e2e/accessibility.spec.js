@@ -87,7 +87,6 @@ test.describe('accessibility (axe, WCAG 2.1 AA)', () => {
   const ACCOUNT = /: account and tools$/;
   const DIALOGS = [
     { name: 'command palette', button: 'Go to a page or cluster Ctrl K' },
-    { name: 'Terminal', button: ACCOUNT, item: 'Terminal' },
     { name: 'Security', button: ACCOUNT, item: 'Security checks' },
     { name: 'Setup guide', from: '/faq', button: 'Setup guide' },
     { name: 'Product tour', from: '/faq', button: 'Product tour' },

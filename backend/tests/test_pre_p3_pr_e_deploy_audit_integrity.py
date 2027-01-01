@@ -1,5 +1,5 @@
 """Regression tests for PR E (#68): safe image defaults, DB-level append-only audit_logs, signed chain-head
-anchors, benchmark audit cleanup, and honest terminal wording."""
+anchors, and benchmark audit cleanup."""
 
 from __future__ import annotations
 
@@ -413,13 +413,3 @@ def test_benchmark_audit_purge_is_guarded(monkeypatch):
 
     script = (scripts_dir / "benchmark_load.py").read_text(encoding="utf-8")
     assert "DELETE FROM audit_logs" not in script
-
-
-# --- E-5: terminal wording ------------------------------------------------------------------------------------
-
-
-def test_terminal_no_longer_claims_a_pty():
-    backend = (ROOT / "backend" / "app" / "api" / "terminal_routes.py").read_text(encoding="utf-8")
-    frontend = (ROOT / "frontend" / "src" / "components" / "TerminalModal.tsx").read_text(encoding="utf-8")
-    assert "Interactive PTY Cloud Shell" not in backend
-    assert "Live PTY Connected" not in frontend

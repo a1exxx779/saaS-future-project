@@ -99,7 +99,7 @@ def test_nginx_csp_has_no_inline_scripts_or_wildcard_connect_sources():
         if part.strip()
     }
     assert "'unsafe-inline'" not in directives["script-src"]
-    assert directives["connect-src"] == "connect-src 'self' ws://$host wss://$host"
+    assert directives["connect-src"] == "connect-src 'self'"  # nothing opens a WebSocket
     # The website serves its own fonts, so no other host may send styles or fonts.
     assert directives["style-src"] == "style-src 'self' 'unsafe-inline'"
     assert directives["font-src"] == "font-src 'self' data:"

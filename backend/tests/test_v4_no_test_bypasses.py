@@ -5,15 +5,14 @@ raised every rate limit to 5000/min. A misconfigured deployment with either vari
 authentication or abuse protection. Tests now use real tokens and patch `app.main.RATE_LIMITS` explicitly.
 """
 
-import json
 import re
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from app import main
+from app.api.auth import require_stream_user
 from app.main import RateLimitMiddleware, app
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
@@ -88,25 +87,14 @@ def test_environment_test_gets_production_protections(monkeypatch):
         assert client.get("/metrics").status_code == 401
 
 
-def test_terminal_websocket_denies_tokenless_connection_under_pytest():
+def test_the_live_stream_needs_a_real_stream_token_under_pytest(monkeypatch, admin_stream_token):
     # pytest sets PYTEST_CURRENT_TEST for this test: it must not grant access.
+    monkeypatch.delitem(app.dependency_overrides, require_stream_user)
     with TestClient(app) as client:
-        closed_with_policy_violation = False
-        try:
-            with client.websocket_connect("/api/v1/terminal/ws") as ws:
-                denied = json.loads(ws.receive_text())
-                assert "Access Denied" in denied["data"]
-                ws.receive_text()
-        except WebSocketDisconnect as exc:
-            closed_with_policy_violation = exc.code == 1008
-        assert closed_with_policy_violation
-
-
-def test_terminal_websocket_accepts_real_stream_token(admin_stream_token):
-    with TestClient(app) as client:
-        with client.websocket_connect(f"/api/v1/terminal/ws?token={admin_stream_token}") as ws:
-            welcome = json.loads(ws.receive_text())
-            assert "ZELQORA Fleet Console" in welcome["data"]
+        for token in ({}, {"token": "invalid"}):
+            assert client.get("/api/v1/stream/events", params={"max_events": 1, **token}).status_code == 401
+        opened = client.get("/api/v1/stream/events", params={"max_events": 1, "token": admin_stream_token})
+        assert opened.status_code == 200 and "CONNECTED" in opened.text
 
 
 def test_testing_env_var_does_not_raise_rate_limits(monkeypatch):

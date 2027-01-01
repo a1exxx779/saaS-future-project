@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search, Shield, User, LogOut, Volume2, VolumeX, Terminal, ChevronDown, Menu, Bot, Compass } from 'lucide-react';
+import { Search, Shield, User, LogOut, Volume2, VolumeX, ChevronDown, Menu, Bot, Compass } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
-import { hasRole } from '../utils/roles';
 import { NAV_TOGGLE_ID } from './Sidebar';
 import { COPILOT_BUTTON_ID } from '../utils/copilotView';
 import type { Viewport } from '../hooks/useViewport';
@@ -18,7 +17,6 @@ export interface HeaderProps {
   navOpen?: boolean;
   onOpenNav?: () => void;
   onOpenSecurityModal?: () => void;
-  onOpenTerminalModal?: () => void;
   onOpenAuthModal?: () => void;
   copilotOpen?: boolean;
   onToggleCopilot?: () => void;
@@ -49,7 +47,6 @@ export default function Header({
   navOpen = false,
   onOpenNav,
   onOpenSecurityModal,
-  onOpenTerminalModal,
   onOpenAuthModal,
   copilotOpen = false,
   onToggleCopilot,
@@ -75,11 +72,7 @@ export default function Header({
     action?.();
   };
 
-  // The server lets only admins use the terminal.
   const tools: HeaderTool[] = [
-    ...(hasRole(user, 'admin')
-      ? [{ key: 'terminal', label: 'Terminal', icon: Terminal, onClick: run(onOpenTerminalModal) }]
-      : []),
     { key: 'security', label: 'Security checks', icon: Shield, onClick: run(onOpenSecurityModal) },
     { key: 'sound', label: soundEnabled ? 'Turn sounds off' : 'Turn sounds on', icon: soundEnabled ? Volume2 : VolumeX, onClick: toggleAudio },
     { key: 'sign-out', label: 'Sign out', icon: LogOut, onClick: run(onLogout) },

@@ -34,7 +34,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom'],
-          'vendor-xterm': ['@xterm/xterm', '@xterm/addon-fit'],
           'vendor-icons': ['lucide-react']
         }
       }
@@ -46,8 +45,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-        ws: true
+        changeOrigin: true
       },
       '^/(docs|openapi\\.json)$': { target: 'http://127.0.0.1:8000', changeOrigin: true }
     }
@@ -58,8 +56,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-        ws: true
+        changeOrigin: true
       },
       '^/(docs|openapi\\.json)$': { target: 'http://127.0.0.1:8000', changeOrigin: true }
     }

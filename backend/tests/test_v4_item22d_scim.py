@@ -13,7 +13,7 @@ from sqlalchemy.exc import OperationalError
 
 from app import main
 from app.api import telemetry_routes
-from app.core.security import create_access_token, create_refresh_token, create_stream_token
+from app.core.security import create_access_token, create_refresh_token
 from app.db.database import SessionLocal
 from app.db.models import AuditLogDB, ClusterDB, OrganizationDB, OrgInviteDB, ScimTokenDB, UserDB, save_org_setting
 from app.main import app
@@ -273,26 +273,6 @@ def test_an_open_live_stream_ends_with_the_account(client, org, monkeypatch, kee
         return len(events)
 
     assert asyncio.run(asyncio.wait_for(read(), 20)) == (3 if keeps_access else 1)
-
-
-@pytest.mark.parametrize("typed", [json.dumps({"command": "help"}), "help\r"])
-def test_an_open_console_runs_nothing_more_after_the_account_ends(client, org, typed):
-    other_admin = _member(org.id, "admin")
-    token = create_stream_token(_claims(other_admin))
-    with client.websocket_connect(f"/api/v1/terminal/ws?token={token}") as ws:
-        ws.receive_text()
-        assert _patch(client, org, other_admin.id, {"op": "replace", "value": {"active": False}}).status_code == 200
-        ws.send_text(typed)
-        seen = ""
-        for _ in range(12):
-            message = ws.receive()
-            if message["type"] == "websocket.close":
-                assert message["code"] == 1008
-                break
-            seen += message.get("text") or ""
-        else:
-            pytest.fail("the console stayed open")
-    assert "access has ended" in seen
 
 
 def test_a_live_stream_whose_account_cannot_be_checked_ends_without_an_error(org, monkeypatch):

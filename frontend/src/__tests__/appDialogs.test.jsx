@@ -24,7 +24,6 @@ vi.mock('../components/AuthModal', () => ({ default: stub('AuthModal') }));
 vi.mock('../components/ClusterDetailModal', () => ({ default: stub('ClusterDetailModal') }));
 vi.mock('../components/AddClusterModal', () => ({ default: stub('AddClusterModal') }));
 vi.mock('../components/SecurityAuditModal', () => ({ default: stub('SecurityAuditModal') }));
-vi.mock('../components/TerminalModal', () => ({ default: stub('TerminalModal') }));
 vi.mock('../components/DocsModal', () => ({ default: stub('DocsModal') }));
 vi.mock('../components/ProductTour', () => ({ default: stub('ProductTour') }));
 
@@ -74,7 +73,6 @@ describe('AppDialogs', () => {
   it.each([
     ['addCluster', 'AddClusterModal'],
     ['security', 'SecurityAuditModal'],
-    ['terminal', 'TerminalModal'],
     ['docs', 'DocsModal'],
     ['auth', 'AuthModal'],
   ])('opens %s as %s and closes it', async (name, component) => {

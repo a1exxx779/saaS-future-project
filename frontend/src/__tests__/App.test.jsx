@@ -193,14 +193,12 @@ describe('App', () => {
       expect(palette()).toBeNull();
     });
 
-    it.each(['admin', 'operator'])('opens the terminal with Ctrl+B only for an admin (%s)', async (role) => {
-      localStorage.setItem('zelqora_user', JSON.stringify({ ...USER, role }));
-      serve({ 'GET /api/v1/auth/me': () => json({ ...USER, role }) });
+    it('leaves Ctrl+B to the browser', async () => {
       mount();
       await screen.findByRole('button', { name: /account and tools$/ });
       const event = createEvent.keyDown(window, { key: 'b', ctrlKey: true });
       fireEvent(window, event);
-      expect(event.defaultPrevented).toBe(role === 'admin'); // left to the browser for everybody else
+      expect(event.defaultPrevented).toBe(false); // it opened a terminal until January 2027
     });
 
     it('gives an admin the buttons to remove clusters: one in its window, all of them under Your data', async () => {
@@ -274,7 +272,6 @@ describe('App', () => {
     it('keeps the shortcuts off until someone is signed in', () => {
       mount();
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-      fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 

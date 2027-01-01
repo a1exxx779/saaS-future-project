@@ -285,10 +285,6 @@ async def lifespan(app: FastAPI):
 
 tags_metadata = [
     {
-        "name": "terminal",
-        "description": "The read-only terminal: answers from the agents' last reports, over REST or a WebSocket.",
-    },
-    {
         "name": "clusters",
         "description": "Clusters, what they last reported, and fixes for their failing pods.",
     },

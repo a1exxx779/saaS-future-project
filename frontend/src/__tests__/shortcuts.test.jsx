@@ -17,8 +17,8 @@ const WITH_KEY = NAV_ITEMS.filter((item) => item.goKey);
 let goTo;
 let dialogs;
 let opened;
-function Keys({ active = true, admin = false }) {
-  useShortcuts({ active, admin, dialogs, goTo });
+function Keys({ active = true }) {
+  useShortcuts({ active, dialogs, goTo });
   return null;
 }
 const press = (key, extra = {}, target = document.activeElement || document.body) => {
@@ -150,7 +150,7 @@ describe('the keys keep out of the way', () => {
   });
 
   it('on the sign-in screen', () => {
-    render(<>{list}<Keys active={false} admin /></>);
+    render(<>{list}<Keys active={false} /></>);
     expect(tryAll(document.body)).toEqual([false, false, false, false]);
     expect(press('k', { ctrlKey: true }).defaultPrevented).toBe(false);
     nothing();
@@ -187,17 +187,13 @@ describe('the keys keep out of the way', () => {
 });
 
 describe('the list of keys', () => {
-  const show = (admin = true) => render(<ShortcutsModal admin={admin} onClose={vi.fn()} />);
+  const show = () => render(<ShortcutsModal onClose={vi.fn()} />);
 
-  it('names every page with a key, and the terminal only for an admin', () => {
-    const view = show();
+  it('names every page with a key', () => {
+    show();
     for (const { title, goKey } of WITH_KEY) {
       expect(screen.getByText(title, { selector: 'dd' }).previousSibling).toHaveTextContent(`G then ${goKey.toUpperCase()}`);
     }
-    expect(screen.getByText('Open the terminal')).toBeInTheDocument();
-    view.unmount();
-    show(false);
-    expect(screen.queryByText('Open the terminal')).toBeNull();
   });
 
   it('turns the keys off and on, says so, and remembers it', () => {

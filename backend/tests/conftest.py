@@ -123,7 +123,7 @@ def no_trivy_operator(monkeypatch):
 
 @pytest.fixture
 def admin_stream_token():
-    """A real short-lived stream token for the default admin test user, as the browser sends to /terminal/ws."""
+    """A real short-lived stream token for the default admin test user, as the browser sends to /stream/events."""
     from app.core.security import create_stream_token
 
     return create_stream_token({"sub": "usr-test-runner", "email": "test@zelqora.io", "org_id": "org-default", "role": "admin"})

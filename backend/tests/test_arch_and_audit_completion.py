@@ -583,12 +583,13 @@ def test_post_audit_fixes_security_cost_ollama_and_scan_policy():
         db.close()
 
 
-def test_terminal_and_purge_multitenant_isolation():
-    """Terminal queries and manual purge_expired_metrics must remain strictly scoped to the caller's org_id."""
+def test_failing_pods_and_purge_multitenant_isolation():
+    """The fleet's failing pods and manual purge_expired_metrics must remain strictly scoped to the caller's org_id."""
     import uuid
     from datetime import datetime, timedelta, timezone
 
-    from app.api.terminal_routes import execute_sre_command
+    from app.api.auth import require_current_user
+    from app.db.models import UserDB
     from app.services.metrics_trend import purge_expired_metrics
 
     db = SessionLocal()
@@ -623,10 +624,12 @@ def test_terminal_and_purge_multitenant_isolation():
         db.add(TelemetrySnapshotDB(cluster_id=c_beta, org_id="org-beta", ts=old_ts, nodes=1, pods_total=2, issues_count=1))
         db.commit()
 
-        stdout, _, rc = execute_sre_command("kubectl get pods", db, cluster_id=None, org_id="org-alpha")
-        assert rc == 0
-        assert f"alpha-pod-{sfx}" in stdout
-        assert f"beta-secret-pod-{sfx}" not in stdout
+        # conftest puts the default user back after each test
+        app.dependency_overrides[require_current_user] = lambda: UserDB(id="usr-alpha", email="a@alpha.io", org_id="org-alpha", role="admin")
+        listed = TestClient(app).get("/api/v1/fleet/failing-pods", params={"limit": 200})
+        assert listed.status_code == 200
+        assert f"alpha-pod-{sfx}" in listed.text
+        assert f"beta-secret-pod-{sfx}" not in listed.text
 
         purged = purge_expired_metrics(db, retention_days=7, org_id="org-alpha")
         assert purged >= 1

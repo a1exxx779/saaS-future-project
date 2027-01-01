@@ -1,4 +1,4 @@
-"""Text the server and the agent write (Copilot answers, terminal, suggestions, chat alerts, the agent's log) has no emoji."""
+"""Text the server and the agent write (Copilot answers, suggestions, chat alerts, the agent's log) has no emoji."""
 import re
 from pathlib import Path
 

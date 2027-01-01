@@ -278,12 +278,11 @@ test.describe('ZELQORA Comprehensive Full-Surface API & Frontend E2E Test Suite'
     await expect(page.getByText('Quickstart (Helm or script)')).toBeVisible();
   });
 
-  test('Terminal modal opens and executes commands', async ({ page }) => {
+  test('The account menu has the tools without a page, and no terminal', async ({ page }) => {
     await page.goto('/');
     await ensureReady(page);
     await page.getByRole('button', { name: /account and tools$/ }).click();
-    await page.getByRole('menuitem', { name: 'Terminal' }).click();
-    await expect(page.getByRole('dialog', { name: 'Terminal' })).toBeVisible();
+    await expect(page.getByRole('menuitem')).toHaveText(['Security checks', /^Turn sounds o/, 'Sign out']);
   });
 
   test('Costs shows the idle costs, and its Reports tab the measured report, per cluster', async ({ page }) => {

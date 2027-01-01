@@ -56,7 +56,7 @@ def test_viewer_is_read_only():
         # Mutations & admin endpoints must return 403
         assert client.post("/api/v1/clusters", json={"name": "v-cluster", "is_mock": True}).status_code == 403
         assert client.post("/api/v1/clusters/c-any/self-heal?dry_run=true").status_code == 403
-        assert client.post("/api/v1/terminal/exec", json={"command": "kubectl get pods"}).status_code == 403
+        assert client.post("/api/v1/settings/ai-config", json={"enabled": False}).status_code == 403
         assert client.get("/api/v1/settings/ai-config").status_code == 403
         assert client.get("/api/v1/audit-logs").status_code == 403
 
@@ -84,7 +84,7 @@ def test_operator_can_remediate_but_not_access_admin_endpoints():
         assert client.get(f"/api/v1/clusters/{cluster_id}/token").status_code == 403
         assert client.post(f"/api/v1/clusters/{cluster_id}/token/rotate").status_code == 403
         assert client.get("/api/v1/settings/ai-config").status_code == 403
-        assert client.post("/api/v1/terminal/exec", json={"command": "kubectl get pods"}).status_code == 403
+        assert client.post("/api/v1/settings/ai-config", json={"enabled": False}).status_code == 403
         assert client.get("/api/v1/audit-logs").status_code == 403
         assert client.delete("/api/v1/clusters").status_code == 403
 
@@ -102,11 +102,12 @@ def test_multi_tenant_org_isolation_and_audit_logs():
         alpha_id = c_res.json()["cluster_id"]
 
         assert client.post(f"/api/v1/clusters/{alpha_id}/token/rotate").status_code == 200
-        assert client.post("/api/v1/terminal/exec", json={"command": "kubectl get pods", "cluster_id": alpha_id}).status_code == 200
+        deleted_id = client.post("/api/v1/clusters", json={"name": "alpha-old", "is_mock": True}).json()["cluster_id"]
+        assert client.delete(f"/api/v1/clusters/{deleted_id}").status_code == 200
 
         logs_a = client.get("/api/v1/audit-logs").json()["logs"]
         actions_a = {row["action"] for row in logs_a}
-        assert {"CLUSTER_REGISTER", "TOKEN_ROTATE", "TERMINAL_EXEC"}.issubset(actions_a)
+        assert {"CLUSTER_REGISTER", "TOKEN_ROTATE", "CLUSTER_DELETE"}.issubset(actions_a)
 
     with _as_user(admin_b):
         # Org B cannot see or touch Org A's cluster

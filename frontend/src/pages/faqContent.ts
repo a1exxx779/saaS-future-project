@@ -135,7 +135,7 @@ export const FAQ_DATA: FaqEntry[] = [
       'Press **Ctrl+K** (**⌘K** on a Mac), or the button in the search box at the top. Type a part of the name of a page, a cluster or an action and press **Enter**.',
     bulletPoints: [
       '**Without typing:** it lists the clusters that need attention, what you can do, and every page.',
-      '**Only what you may do:** connecting a cluster needs an operator or admin, the terminal an admin.',
+      '**Only what you may do:** connecting a cluster needs an operator or admin.',
       '**It changes nothing by itself:** it opens the cluster. A fix is still started there, and asks for approval when the cluster’s rules say so.',
       '**Other text:** the last entries search the incidents, what is failing or the clusters for what you typed.',
     ],
@@ -186,7 +186,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Run a failed job again**, or make a volume bigger that is almost full. These two always wait for approval.',
       '**Restart the cluster’s DNS (CoreDNS)**, or **change the number of copies** in a runbook. Both are off until an admin allows them for the cluster.',
     ],
-    tip: 'The Terminal in your account menu is a simulated console: it answers from the agent’s latest report and runs nothing in your cluster.',
+    tip: 'ZELQORA has no terminal into your cluster either. For anything deeper than its pages show, use your own `kubectl`.',
   },
   {
     id: 'signed-fixes',

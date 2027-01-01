@@ -21,8 +21,6 @@ from app.api.runbook_routes import router as runbook_router
 from app.api.scim_routes import router as scim_router
 from app.api.telemetry_routes import broadcaster
 from app.api.telemetry_routes import router as telemetry_router
-from app.api.terminal_routes import router as terminal_router
-from app.api.terminal_routes import ws_router as terminal_ws_router
 
 router = APIRouter()
 
@@ -47,8 +45,6 @@ router.include_router(integration_router, tags=["operations"])
 router.include_router(report_router, tags=["reports"], dependencies=[Depends(require_current_user)])
 router.include_router(alert_router, tags=["alerts"], dependencies=[Depends(require_current_user)])
 router.include_router(audit_export_router, tags=["audit"], dependencies=[Depends(require_current_user)])
-router.include_router(terminal_router, tags=["terminal"], dependencies=[Depends(require_current_user)])
-router.include_router(terminal_ws_router, tags=["terminal"])
 
 # Telemetry router: /stream/events is JWT-authenticated; /telemetry/push & /telemetry/remediation-ack are agent-token authenticated
 router.include_router(telemetry_router, tags=["telemetry"])

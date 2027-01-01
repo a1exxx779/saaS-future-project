@@ -11,11 +11,9 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from app import manage_users
 from app.api.telemetry_routes import _may_keep_streaming
-from app.api.terminal_routes import _is_active_admin
 from app.core.security import create_access_token, create_refresh_token, decode_access_token, get_password_hash
 from app.core.totp import current_step, totp_at_step
 from app.db.database import SessionLocal
@@ -372,22 +370,9 @@ def test_sessions_from_before_the_upgrade_keep_working(client, user):
     assert _me(client, create_access_token(claims)) == 401
 
 
-def test_open_streams_and_consoles_end_too(client, user):
-    token = _login(client, user).json()["access_token"]
+def test_open_streams_end_too(client, user):
     assert _may_keep_streaming(user.id, user.org_id, 0) is True
-    assert _is_active_admin(user.id, user.org_id, 0) is True
-    url = "/api/v1/terminal/ws"
-    with client.websocket_connect(url, headers={"Authorization": f"Bearer {token}"}) as ws:
-        assert "Fleet Console" in ws.receive_json()["data"]
-        _change(user, session_version=1)
-        ws.send_json({"command": "help"})
-        texts = []
-        with pytest.raises(WebSocketDisconnect):
-            while True:
-                texts.append(ws.receive_json()["data"])
-        assert "Your access has ended" in texts[-1]
-    with client.websocket_connect(url, headers={"Authorization": f"Bearer {token}"}) as ws:
-        assert "Access Denied" in ws.receive_json()["data"]
+    _change(user, session_version=1)
     assert _may_keep_streaming(user.id, user.org_id, 0) is False
 
 

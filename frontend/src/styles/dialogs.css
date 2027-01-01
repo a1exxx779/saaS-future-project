@@ -1,4 +1,4 @@
-/* The dialogs: a cluster, connecting one, the setup guide, the security checks and the terminal. */
+/* The dialogs: a cluster, connecting one, the setup guide and the security checks. */
 .zq-dialog-facts {
   display: flex;
   flex-wrap: wrap;
@@ -564,51 +564,6 @@
   color: var(--text-code);
 }
 
-/* Terminal */
-.zq-terminal {
-  display: flex;
-  flex-direction: column;
-  height: min(620px, 90vh);
-  padding: 0;
-  overflow: hidden;
-  background: var(--color-ink-950); /* as the terminal paints itself */
-}
-
-.zq-terminal-head {
-  display: flex;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.zq-terminal-head h2 {
-  font-size: var(--text-lg);
-}
-
-.zq-terminal-head > [role="status"] {
-  margin-right: auto;
-}
-
-.zq-shell-commands .btn {
-  font-family: var(--font-mono);
-  font-weight: 500;
-}
-
-.zq-terminal-screen {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  padding: 12px 16px;
-  overflow: hidden;
-}
-
-.zq-terminal-screen > div {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-
 @media (max-width: 1023.98px) {
   .zq-dialog-table td {
     padding: 4px 0;
@@ -634,20 +589,6 @@
   }
 
   .zq-dialog-bar .form-input {
-    flex-basis: 100%;
-  }
-
-  /* The state gets a row of its own, so the buttons stay beside the title. */
-  .zq-terminal-head {
-    flex-wrap: wrap;
-  }
-
-  .zq-terminal-head h2 {
-    margin-right: auto;
-  }
-
-  .zq-terminal-head > [role="status"] {
-    order: 1;
     flex-basis: 100%;
   }
 }

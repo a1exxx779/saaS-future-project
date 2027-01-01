@@ -37,6 +37,10 @@ describe('the audit log', () => {
     expect(second.getByText('ZELQORA')).toBeInTheDocument();
   });
 
+  it('still names what was done in the terminal that ZELQORA had', () => {
+    expect(actionName('TERMINAL_EXEC')).toBe('Terminal command');
+  });
+
   it('has every page of it, and starts again when something else is shown', async () => {
     serve((p) => ({ total: p.get('action') ? 1 : 120, actions: ['AUTH_LOGIN', 'RUNBOOK_RUN'], logs: [entry(Number(p.get('offset')))] }));
     render(<AuditPage user={ADMIN} />);

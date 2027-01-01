@@ -62,7 +62,6 @@ describe('audioFx default mute & alias safety', () => {
       <Header
         user={{ email: 'a@example.com', role: 'viewer' }}
         onOpenSecurityModal={vi.fn()}
-        onOpenTerminalModal={vi.fn()}
         onOpenAuthModal={vi.fn()}
         onLogout={vi.fn()}
         searchQuery=""

@@ -5,13 +5,11 @@ import type { EmailLink } from '../hooks/useEmailLink';
 import type { AddClusterResult, FleetCluster } from '../hooks/useClusters';
 import type { UserResponse } from '../types/api';
 import { neverReported } from '../utils/clusterState';
-import { hasRole } from '../utils/roles';
 
 // Lazy chunks: each dialog's code loads the first time it opens (PR G-3). Signing in stays in the entry chunk.
 const OpenCluster = lazy(() => import('./OpenCluster'));
 const AddClusterModal = lazy(() => import('./AddClusterModal'));
 const SecurityAuditModal = lazy(() => import('./SecurityAuditModal'));
-const TerminalModal = lazy(() => import('./TerminalModal'));
 const DocsModal = lazy(() => import('./DocsModal'));
 const ShortcutsModal = lazy(() => import('./ShortcutsModal'));
 const ProductTour = lazy(() => import('./ProductTour'));
@@ -80,11 +78,9 @@ export default function AppDialogs({
 
         {isOpen('security') && <SecurityAuditModal clusterCount={clusters.length} silentCount={clusters.filter(neverReported).length} onClose={() => close('security')} />}
 
-        {isOpen('terminal') && <TerminalModal onClose={() => close('terminal')} />}
-
         {isOpen('docs') && <DocsModal onClose={() => close('docs')} />}
 
-        {isOpen('shortcuts') && <ShortcutsModal admin={hasRole(user, 'admin')} onClose={() => close('shortcuts')} />}
+        {isOpen('shortcuts') && <ShortcutsModal onClose={() => close('shortcuts')} />}
 
         {isOpen('tour') && (
           <ProductTour

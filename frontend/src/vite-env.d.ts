@@ -2,5 +2,4 @@
 
 interface ImportMetaEnv {
   readonly VITE_AGENT_CHART_REF?: string;
-  readonly VITE_WS_URL?: string;
 }
