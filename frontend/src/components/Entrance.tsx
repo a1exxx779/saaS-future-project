@@ -3,6 +3,8 @@ import type { ReactNode, RefObject } from 'react';
 import { Activity } from 'lucide-react';
 import { soundFx } from '../utils/audioFx';
 import { joltLock, openDoors } from './entranceMotion';
+import cloudAUrl from '../assets/entrance/cloud-a.webp';
+import cloudBUrl from '../assets/entrance/cloud-b.webp';
 import doorUrl from '../assets/entrance/door.webp';
 import doorLightUrl from '../assets/entrance/door-light.webp';
 import lockUrl from '../assets/entrance/lock.webp';
@@ -105,6 +107,12 @@ export default function Entrance({ opening, onOpened, refusals = 0, behind, chil
       <div className="zq-entrance-doors" aria-hidden="true">
         <Door side="left" onDrawn={() => setDrawn(true)} />
         <Door side="right" />
+      </div>
+      {/* Mist on the floor and two wisps at the seam, which come to rest. entranceSteam.ts adds the rest. */}
+      <div className="zq-entrance-steam" aria-hidden="true">
+        <div className="zq-steam-mist" />
+        <img src={cloudAUrl} alt="" className="zq-steam-cloud zq-steam-wisp" />
+        <img src={cloudBUrl} alt="" className="zq-steam-cloud zq-steam-wisp is-low" />
       </div>
       {/* React 18 has no inert property: as an attribute, its presence is what counts. */}
       <main className="zq-entrance-front" {...(opening ? { inert: '' } : {})}>

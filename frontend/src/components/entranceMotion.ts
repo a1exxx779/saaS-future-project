@@ -2,6 +2,8 @@
  * The movement of the doors on the sign-in screen (Entrance.tsx). Only position, rotation, size and transparency change,
  * which browsers animate without the page's own thread: the app loading behind the doors doesn't make them stutter.
  */
+import { burstSteam, puffSteam } from './entranceSteam';
+
 export interface DoorMotion {
   /** Fading instead of moving, because the visitor asked for less motion. */
   calm: boolean;
@@ -21,6 +23,7 @@ export function openDoors(root: HTMLElement, behind: HTMLElement | null): DoorMo
   if (typeof root.animate !== 'function') return null;
   const calm = prefersLessMotion();
   const running: Animation[] = [];
+  let clearSteam = () => {};
 
   /** Animates between two moments of the whole, holding the first frame before and the last one after. */
   const play = (from: number, to: number, target: string | HTMLElement | null, frames: Keyframe[], easing = 'linear') => {
@@ -53,6 +56,10 @@ export function openDoors(root: HTMLElement, behind: HTMLElement | null): DoorMo
       { transform: 'scaleX(.06)', offset: 0.22, easing: SLIDE },
       { transform: 'scaleX(1)' },
     ]);
+    // Steam bursts out of the gap; what hung about before the opening clears with it.
+    clearSteam = burstSteam(root, play, LENGTH);
+    play(0, 700, '.zq-steam-wisp', [{ opacity: 0 }]);
+    play(760, 1700, '.zq-steam-mist', [{ opacity: 0 }], 'ease-in-out');
     play(860, 1780, '.zq-entrance-doors', [{ transform: 'none' }, { transform: 'scale(1.1)' }], 'cubic-bezier(.5, 0, .3, 1)');
     // Light comes through the gap and gives way to the app.
     play(560, 1620, '.zq-entrance-glow', [
@@ -69,13 +76,17 @@ export function openDoors(root: HTMLElement, behind: HTMLElement | null): DoorMo
     // Cancelled when the component goes away: nobody is waiting for it then.
     finished: Promise.all(running.map((a) => a.finished)).catch(() => new Promise(() => {})),
     finish: () => running.forEach((a) => a.finish()),
-    cancel: () => running.forEach((a) => a.cancel()),
+    cancel: () => {
+      running.forEach((a) => a.cancel());
+      clearSteam();
+    },
   };
 }
 
-/** The lock tries to turn and can't. */
+/** The lock tries to turn and can't, and lets go a little steam. */
 export function joltLock(root: HTMLElement): void {
   if (typeof root.animate !== 'function' || prefersLessMotion()) return;
   const turns = [0, 9, -3, 2, 0].map((deg) => ({ transform: `rotate(${deg}deg)` }));
   root.querySelectorAll('.zq-door-lock').forEach((lock) => lock.animate(turns, { duration: 420, easing: 'ease-out' }));
+  puffSteam(root);
 }

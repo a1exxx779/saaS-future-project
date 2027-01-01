@@ -1,5 +1,6 @@
 /* The sign-in screen: two steel doors with the panel in front (components/Entrance.tsx). The pictures of the metal and of
-   its light come from scripts/draw-entrance-doors.mjs; the movement is in components/entranceMotion.ts. */
+   its light come from scripts/draw-entrance-doors.mjs, those of the steam from scripts/draw-entrance-steam.py; the
+   movement is in components/entranceMotion.ts and entranceSteam.ts. */
 .zq-entrance {
   position: fixed;
   inset: 0;
@@ -9,7 +10,8 @@
 
 .zq-entrance-dark,
 .zq-entrance-glow,
-.zq-entrance-doors {
+.zq-entrance-doors,
+.zq-entrance-steam {
   position: absolute;
   inset: 0;
 }
@@ -171,6 +173,90 @@
   right: calc(100% - 1px);
   left: auto;
   transform-origin: 100% 50%;
+}
+
+/* Steam, in front of the doors and behind the panel. It drifts for five seconds when the doors appear, then lies still. */
+.zq-entrance-steam {
+  pointer-events: none;
+}
+
+.zq-steam-mist {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 170%;
+  height: 17%;
+  background: url('../assets/entrance/mist.webp') 0 100% / auto 100% repeat-x;
+  opacity: 0;
+  transform: translateX(-5.3%);
+}
+
+.zq-entrance.is-drawn .zq-steam-mist {
+  opacity: 0.5;
+  animation:
+    zqSteamAppear 1.6s ease-out backwards,
+    zqSteamDrift 5s cubic-bezier(0.2, 0.5, 0.3, 1) backwards;
+}
+
+@keyframes zqSteamAppear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes zqSteamDrift {
+  from {
+    transform: none;
+  }
+}
+
+.zq-steam-cloud {
+  position: absolute;
+  aspect-ratio: 1;
+  max-width: none;
+  translate: -50% -50%;
+  opacity: 0;
+}
+
+.zq-steam-wisp {
+  top: 48%;
+  left: 47%;
+  height: 22%;
+}
+
+.zq-steam-wisp.is-low {
+  top: 78%;
+  left: 54%;
+  height: 26%;
+}
+
+.zq-entrance.is-drawn .zq-steam-wisp {
+  animation: zqSteamWisp 5s ease-out;
+}
+
+.zq-entrance.is-drawn .zq-steam-wisp.is-low {
+  animation-delay: 0.9s;
+  animation-duration: 4.1s;
+}
+
+@keyframes zqSteamWisp {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  30% {
+    opacity: 0.32;
+  }
+
+  60% {
+    opacity: 0.26;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-46%) scale(1.25) rotate(14deg);
+  }
 }
 
 /* The panel hangs under the lock. Where the window is too low for that it moves up over it, and then it scrolls. */

@@ -268,7 +268,7 @@ export class SciFiAudioEngine {
     }
   }
 
-  /** The doors of the sign-in screen: the lock, the seal, the doors rolling. Returns what stops it early. */
+  /** The doors of the sign-in screen: the lock, the seal, the steam, the doors rolling. Returns what stops it early. */
   public playDoorsOpen(): () => void {
     if (!this.soundEnabled) return () => {};
     this.initContext();
@@ -315,6 +315,8 @@ export class SciFiAudioEngine {
       noise('bandpass', 900, 0.03, 0.12, 0.3, 0.64); // the lock turns
       tone(150, 46, 0.3, 0.6, 0.82); // and stops
       noise('highpass', 3200, 0.04, 0.7, 0.76, 1.15); // the seal lets go
+      noise('highpass', 2400, 0.035, 0.6, 0.7, 1.75); // steam
+      noise('bandpass', 1300, 0.05, 0.62, 0.74, 1.3);
       noise('lowpass', 150, 0.5, 0.82, 1.2, 1.85); // the doors roll
       tone(90, 34, 0.25, 1.7, 2.05); // and stop
     } catch (e) {

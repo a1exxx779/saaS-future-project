@@ -134,6 +134,57 @@ describe('Entrance', () => {
     expect(onOpened).not.toHaveBeenCalled();
   });
 
+  it('has steam behind the panel that says nothing to screen readers and takes no clicks', () => {
+    const { container } = render(entrance());
+    const steam = container.querySelector('.zq-entrance-steam');
+    expect(steam).toHaveAttribute('aria-hidden', 'true');
+    expect(steam.compareDocumentPosition(screen.getByRole('main')) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(steam.querySelectorAll('img')).toHaveLength(2); // the two wisps; the burst comes with the opening
+  });
+
+  it('lets steam out as the doors come loose, gone when the opening ends', () => {
+    render(entrance({ opening: true }));
+    const [door] = animated('.zq-door');
+    const clouds = animated('.zq-steam-cloud:not(.zq-steam-wisp)');
+    expect(clouds).toHaveLength(8);
+    clouds.forEach(({ frames, options }) => {
+      expect(Math.abs(options.delay - door.options.delay)).toBeLessThanOrEqual(100);
+      expect(options.delay + options.duration).toBeLessThanOrEqual(1900);
+      expect([frames[0].opacity, frames.at(-1).opacity]).toEqual([0, 0]);
+    });
+    for (const resting of ['.zq-steam-mist', '.zq-steam-wisp']) {
+      animated(resting).forEach((a) => expect(a.frames.at(-1).opacity).toBe(0));
+      expect(animated(resting).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('takes the steam off the page when the opening is broken off, and opens with the same amount again', () => {
+    const { container, rerender } = render(entrance({ opening: true }));
+    const clouds = () => container.querySelectorAll('.zq-steam-cloud:not(.zq-steam-wisp)').length;
+    expect(clouds()).toBe(8);
+    rerender(entrance({ opening: false }));
+    expect(clouds()).toBe(0);
+    rerender(entrance({ opening: true }));
+    expect(clouds()).toBe(8);
+  });
+
+  it('puffs from the lock with a refused attempt, and clears up afterwards', async () => {
+    const { container, rerender } = render(entrance());
+    rerender(entrance({ refusals: 1 }));
+    const puffs = animated('.zq-steam-cloud');
+    expect(puffs).toHaveLength(2);
+    puffs.forEach((a) => a.finish());
+    await settle();
+    expect(container.querySelectorAll('.zq-steam-cloud:not(.zq-steam-wisp)')).toHaveLength(0);
+  });
+
+  it('adds no steam for people who asked for less motion', () => {
+    lessMotion = true;
+    const { container, rerender } = render(entrance({ refusals: 1 }));
+    rerender(entrance({ refusals: 1, opening: true }));
+    expect(container.querySelectorAll('.zq-steam-cloud:not(.zq-steam-wisp)')).toHaveLength(0);
+  });
+
   it('shows the metal once its picture has arrived', () => {
     const { container } = render(entrance());
     expect(container.firstChild).not.toHaveClass('is-drawn');
