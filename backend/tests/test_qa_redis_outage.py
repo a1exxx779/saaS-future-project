@@ -6,6 +6,7 @@ client's retries first, on every request: about 1.5 s per request, `/healthz` in
 keeps its claims in memory, so a replay arriving while Redis is down is still refused (QA-017).
 """
 
+import gc
 import socket
 import threading
 import time
@@ -50,7 +51,20 @@ def hung_redis(monkeypatch):
     srv.close()
 
 
-def test_requests_stay_fast_while_redis_does_not_answer(hung_redis):
+@pytest.fixture
+def no_memory_pauses():
+    """Python's memory clean-up happens before a timed test, not in the middle of it.
+
+    Late in the suite, with the leftovers of thousands of tests, one clean-up stops the process for about 0.3 s. That
+    says nothing about the API, and failed a limit of 0.3 s in CI when it fell on a timed request.
+    """
+    gc.collect()
+    gc.disable()
+    yield
+    gc.enable()
+
+
+def test_requests_stay_fast_while_redis_does_not_answer(hung_redis, no_memory_pauses):
     timings = []
     for _ in range(6):
         started = time.perf_counter()
