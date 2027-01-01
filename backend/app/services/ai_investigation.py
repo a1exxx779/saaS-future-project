@@ -294,7 +294,7 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
-def _ago(at: Optional[datetime], now: datetime) -> str:
+def ago(at: Optional[datetime], now: datetime) -> str:
     moment = parse_utc_datetime(at)
     if moment is None:
         return "at an unknown time"
@@ -426,7 +426,7 @@ class Lookups:
         # The failing workload's own changes first, then its namespace's; newest first within each.
         ordered = sorted(changes, key=lambda c: 0 if _is_this(c) else (1 if c.namespace == self.namespace else 2))
         lines = [
-            f"- {_ago(c.at, now)}, {c.namespace}/{_short(c.target, 100)}"
+            f"- {ago(c.at, now)}, {c.namespace}/{_short(c.target, 100)}"
             f"{' (the failing workload)' if _is_this(c) else ''}: {_short(c.details, 300)}"
             for c in ordered[:20]
         ]
@@ -529,13 +529,13 @@ class Lookups:
             return "This workload has no earlier incident or fix in the last 30 days."
         parts = ["Incidents, newest first (the first may be the current one):"] if incidents else []
         for inc in incidents[:10]:
-            ended = f"resolved {_ago(inc.resolved_at, now)}" if inc.resolved_at else "still open"
-            parts.append(f"- started {_ago(inc.at, now)}, {ended}: {_short(inc.issue_type, 60)}. {_short(inc.message, 300)}")
+            ended = f"resolved {ago(inc.resolved_at, now)}" if inc.resolved_at else "still open"
+            parts.append(f"- started {ago(inc.at, now)}, {ended}: {_short(inc.issue_type, 60)}. {_short(inc.message, 300)}")
         if fixes:
             parts.append("Fixes, newest first:")
         for fix in fixes[:10]:
             result = f". {_short(fix.result, 200)}" if fix.result else ""
-            parts.append(f"- {_ago(fix.at, now)}: {_short(fix.action_type, 60)}, {_short(fix.status, 40)}{result}")
+            parts.append(f"- {ago(fix.at, now)}: {_short(fix.action_type, 60)}, {_short(fix.status, 40)}{result}")
         return _limited("\n".join(parts))
 
     async def _nodes(self, _args: _NoArguments) -> str:

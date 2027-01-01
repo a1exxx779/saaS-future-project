@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import time
-from collections import defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import httpx
@@ -41,6 +40,7 @@ from app.services.ai_providers import (
     resolve_base_url,
     stored_provider,
 )
+from app.services.copilot_context import COPILOT_PROMPT, last_report, with_fleet_facts
 from app.services.fix_planner import plan_fix
 
 logger = logging.getLogger("ai_gateway")
@@ -487,6 +487,9 @@ _CLAUDE_PING_SYSTEM = "You are ZELQORA Fleet Intelligence Copilot. Respond with 
 _CLAUDE_TIMEOUT = 20.0
 _CLAUDE_DIAGNOSIS_MAX_TOKENS = 4096
 _CLAUDE_CHAT_MAX_TOKENS = 4096
+# How much of a conversation goes to the model, and how long a person waits for its answer.
+_CHAT_TURNS = 10
+_CHAT_TIMEOUT = 20.0
 
 
 async def _verify_claude(spec: ProviderSpec, api_key: str, model: str) -> Dict[str, Any]:
@@ -617,7 +620,7 @@ async def _claude_chat(
     cfg: Dict[str, Any], spec: ProviderSpec, system_prompt: str, messages: List[Dict[str, str]]
 ) -> Optional[Dict[str, Any]]:
     """call_copilot_chat for Claude. None (the built-in copilot answers) when the call fails or Claude declines."""
-    turns = claude_messages(messages[-10:])
+    turns = claude_messages(messages)
     if not turns:
         return None
     model = cfg.get("model_name") or spec.default_model
@@ -631,10 +634,10 @@ async def _claude_chat(
             timeout=_CLAUDE_TIMEOUT,
         )
     except ProviderHTTPError as exc:
-        logger.warning(f"Custom AI chat returned HTTP {exc.status_code}, falling back to built-in copilot.")
+        logger.warning("The AI provider answered HTTP %s to the chat; using the built-in copilot.", exc.status_code)
         return None
     except Exception as ex:
-        logger.warning(f"Custom AI chat error ({ex}), falling back to built-in copilot.")
+        logger.warning(f"Custom AI chat tripped circuit breaker ({ex}), falling back to built-in copilot.")
         return None
     if reply.stop_reason == "refusal" or not reply.text.strip():
         logger.warning(f"Custom AI chat gave no answer (stop reason {reply.stop_reason}), falling back to built-in copilot.")
@@ -927,8 +930,12 @@ async def call_copilot_chat(
     fleet_context: Optional[Dict[str, Any]] = None,
     db: Optional[Any] = None,
     org_id: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Handles multi-turn conversational chat with live fleet grounding, enterprise SRE instructions, and human-in-the-loop remediation formatting."""
+    """The copilot's answer to the last of `messages`: the organization's model, told what the clusters reported
+    (`copilot_context`), or the built-in answer when there is no model or it fails.
+
+    `config` replaces the org's AI settings; the evaluation (`backend/scripts/ai_eval.py --chat`) passes the model it scores."""
     fleet_ctx = fleet_context or {}
     total_clusters = fleet_ctx.get("total_clusters", 0)
     total_pods = fleet_ctx.get("total_pods", 0)
@@ -938,63 +945,14 @@ async def call_copilot_chat(
         for p in (fleet_ctx.get("crashing_pods") or [])
         if isinstance(p, dict)
     ]
-    clusters_summary = fleet_ctx.get("clusters_summary", "")
-
-    # Aggregate & cluster incident signatures for optimal token efficiency & rapid inference
-    if crashing_pods:
-        sig_counts: Dict[str, int] = defaultdict(int)
-        pod_samples: Dict[str, List[str]] = defaultdict(list)
-        for p in crashing_pods:
-            p_name = p.get("pod_name", "workload")
-            base_name = "-".join(p_name.split("-")[:-2]) if p_name.count("-") >= 2 else p_name
-            ns = p.get("namespace", "default")
-            status = p.get("status", "Error")
-            sig_key = f"{base_name} ({status}) in ns '{ns}'"
-            sig_counts[sig_key] += 1
-            if len(pod_samples[sig_key]) < 2:
-                pod_samples[sig_key].append(p_name)
-
-        sig_summaries = []
-        for sig_key, count in sig_counts.items():
-            sample_str = ", ".join(pod_samples[sig_key])
-            if count > 1:
-                sig_summaries.append(f"{count}x {sig_key} [e.g. {sample_str}]")
-            else:
-                sig_summaries.append(f"{sig_key} [{sample_str}]")
-
-        incidents_display = ", ".join(sig_summaries[:8])
-        if len(sig_summaries) > 8:
-            incidents_display += f" and {len(sig_summaries) - 8} more incident groups"
-    else:
-        incidents_display = "None (Fleet healthy)"
-
-    # Build comprehensive enterprise SRE knowledge and grounding prompt
-    system_prompt = (
-        "You are ZELQORA Autonomous SRE Copilot, a senior Principal Kubernetes Site Reliability Engineer.\n"
-        "You have direct real-time telemetry visibility into the user's live infrastructure:\n"
-        f"- Connected Clusters: {total_clusters}\n"
-        f"- Monitored Pods: {total_pods}\n"
-        f"- Active Incidents: {len(crashing_pods)} failing workloads ({incidents_display})\n"
-        f"- Fleet Status: {clusters_summary or 'All clusters operational'}\n\n"
-        "OPERATING DIRECTIVES & REMEDIATION MATRIX:\n"
-        "1. GROUNDING & ACCURACY: Never hallucinate cluster state. Base all responses on the telemetry above.\n"
-        "2. REMEDIATION FORMATTING: Whenever suggesting a fix for a broken workload, ALWAYS format the exact command in a clean bash code block (```bash\nkubectl ...\n```). The user interface will automatically convert this into an interactive '1-Click Self-Heal' approval card for the engineer.\n"
-        "3. DYNAMIC K8s REMEDIATION PLAYBOOK:\n"
-        "   - OOMKilled (Exit 137 / Out of Memory): raise the memory limit of the crashing container by 50% of its current value: `kubectl set resources deployment/<deployment-name> -n <namespace> -c <container> --limits=memory=<current limit x 1.5>`.\n"
-        "   - CrashLoopBackOff right after a new version rolled out: `kubectl rollout undo deployment/<deployment-name> -n <namespace>`. Otherwise explain the error from the logs; a restart (`kubectl rollout restart deployment/<deployment-name> -n <namespace>`) only helps if the cause was temporary, so say so.\n"
-        "   - ImagePullBackOff / ErrImagePull with a wrong tag: `kubectl rollout undo deployment/<deployment-name> -n <namespace>`. If the registry refused the login, the fix is the image pull secret, not a rollback.\n"
-        "   - Pending, CreateContainerConfigError, failing health checks: no restart helps. Explain the cause (missing secret, no node capacity, bad probe) and suggest `kubectl describe pod`.\n"
-        "4. KNOWN FACTS ONLY: Don't invent service dependencies or topology that isn't in the telemetry above.\n"
-        "5. PREFER ROLLING, NON-DESTRUCTIVE FIXES: Never suggest raw destructive commands (like `kubectl delete namespace`). Prefer rolling updates. Do not promise zero downtime: a deployment with a single replica can briefly drop requests during a restart.\n"
-        "6. TONE & STYLE: Professional, concise, authoritative, and direct. Explain the root cause in 2 sentences, then provide the exact fix."
-    )
 
     # 1. Try Custom Enterprise AI / Local Ollama if configured
-    cfg = _resolve_ai_config(org_id)
+    cfg = config if config is not None else _resolve_ai_config(org_id)
     spec = stored_provider(cfg.get("provider"))
     ai_ready = is_custom_ai_ready(config=cfg)
+    told = with_fleet_facts(messages[-_CHAT_TURNS:], fleet_ctx | {"crashing_pods": crashing_pods}) if ai_ready else []
     if ai_ready and spec.api == ANTHROPIC_API:
-        claude_reply = await _claude_chat(cfg, spec, system_prompt, messages)
+        claude_reply = await _claude_chat(cfg, spec, COPILOT_PROMPT, told)
         if claude_reply is not None:
             return claude_reply
     elif ai_ready:
@@ -1004,20 +962,16 @@ async def call_copilot_chat(
         endpoint = f"{cleaned_base}/chat/completions"
         headers = openai_style_headers(spec, cfg.get("api_key"))
 
-        chat_payload_messages = [{"role": "system", "content": system_prompt}]
-        for m in messages[-10:]:
-            chat_payload_messages.append({"role": m.get("role", "user"), "content": m.get("content", "")})
-
         payload = _chat_payload(
             spec,
             cfg["model_name"],
-            chat_payload_messages,
+            [{"role": "system", "content": COPILOT_PROMPT}, *told],
             temperature=0.2,
-            # A reasoning model's thinking counts against the limit too.
-            max_tokens=4096 if spec.reasoning_models else 900,
+            # A reasoning model's thinking counts against the limit too, and some run on the other providers as well.
+            max_tokens=4096 if spec.reasoning_models else 2000,
         )
 
-        chat_timeout = 12.0 if spec.local else (_REASONING_TIMEOUT if spec.reasoning_models else 8.0)
+        chat_timeout = _REASONING_TIMEOUT if spec.local or spec.reasoning_models else _CHAT_TIMEOUT
         provider_display = f"{prov_label.title()} ({cfg['model_name']})"
         try:
             async with safe_async_http_client(
@@ -1056,9 +1010,9 @@ async def call_copilot_chat(
                 elif resp.status_code == 200:
                     logger.warning("Custom AI chat returned an empty answer, falling back to built-in copilot.")
                 else:
-                    logger.warning(f"Custom AI chat returned HTTP {resp.status_code}, falling back to built-in copilot.")
+                    logger.warning("The AI provider answered HTTP %s to the chat; using the built-in copilot.", resp.status_code)
         except Exception as ex:
-            logger.warning(f"Custom AI chat error ({ex}), falling back to built-in copilot.")
+            logger.warning(f"Custom AI chat tripped circuit breaker ({ex}), falling back to built-in copilot.")
 
     # 2. Built-in Deep SRE Reasoning & Knowledge Engine (Deterministic Fallback)
     last_user_msg = ""
@@ -1082,8 +1036,9 @@ async def call_copilot_chat(
             if plan.get("automatic")
             else "*Copy the command to start investigating.*"
         )
+        old = f"**This may be out of date.** {last_report({**pod, 'no_data_now': True})}\n\n" if pod.get("out_of_date") else ""
         return (
-            f"{title} `{pod['pod_name']}` (namespace `{pod['namespace']}`)\n\n"
+            f"{title} `{pod['pod_name']}` (namespace `{pod['namespace']}`)\n\n{old}"
             f"**What's wrong:** {plan['problem']}\n\n"
             f"{fix_label} {plan['fix']}\n\n"
             f"```bash\n{plan['command']}\n```\n\n{tail}"
@@ -1118,6 +1073,8 @@ async def call_copilot_chat(
             )
     # TOPIC 3: Fleet Status / Health
     elif any(k in last_user_msg for k in ["how many", "status", "health", "failing", "summary", "fleet", "cluster"]):
+        silent = "".join(f"- **{c['name']}:** {last_report(c)}\n" for c in fleet_ctx.get("clusters") or [] if c["no_data_now"])
+        silent = f"\n\n**Not reporting now:**\n{silent}".rstrip() if silent else ""
         if crashing_pods:
             failing_list = "\n".join(
                 [
@@ -1137,14 +1094,14 @@ async def call_copilot_chat(
                 f"**Your clusters:**\n\n"
                 f"- **Clusters:** {total_clusters}\n"
                 f"- **Pods:** {total_pods}\n"
-                f"- **Failing pods ({len(crashing_pods)}):**\n{failing_list}\n\n"
+                f"- **Problems ({len(crashing_pods)}):**\n{failing_list}{silent}\n\n"
                 f"{next_step}"
             )
         else:
             reply = (
-                f"**No pod is failing.**\n\n"
+                f"**{'No pod is failing in the last reports.' if silent else 'No pod is failing.'}**\n\n"
                 f"- **Clusters:** {total_clusters}\n"
-                f"- **Pods:** {total_pods}\n\n"
+                f"- **Pods:** {total_pods}{silent}\n\n"
                 f"This comes from the last report of each cluster."
             )
     else:

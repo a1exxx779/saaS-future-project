@@ -30,6 +30,8 @@ describe('a command in an answer', () => {
     ['kubectl patch pod/job-1 -n ci -p \'{"metadata":{"finalizers":null}}\'', { namespace: 'ci', target: 'job-1', action: 'clear_finalizers' }],
     ['kubectl delete pod web-0 -n shop', { namespace: 'shop', target: 'web-0', action: 'delete' }],
     ['kubectl rollout restart deployment/web -n shop', { namespace: 'shop', target: 'web', action: 'restart' }],
+    ['kubectl rollout undo statefulset/db -n shop --to-revision=3', { namespace: 'shop', target: 'db', action: 'rollback' }],
+    ['kubectl set resources daemonset/log-agent -n ops -c main --limits=memory=512Mi', { namespace: 'ops', target: 'log-agent', action: 'scale_memory' }],
     ['kubectl rollout restart deployment/coredns -n kube-system', { namespace: 'kube-system', target: 'coredns', action: 'coredns_reload' }],
     ['kubectl logs web-0 -n shop', { namespace: 'shop', target: null, action: null }],
     ['echo rollout restart deployment/web', { namespace: 'default', target: 'web', action: null }],
