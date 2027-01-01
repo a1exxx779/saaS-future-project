@@ -51,8 +51,9 @@ HARD_DEADLINE_SECONDS = 60.0
 MAX_RATE_LIMIT_WAIT_SECONDS = 5.0
 
 INVESTIGATION_PROMPT = (
-    "You are ZELQORA's Kubernetes diagnosis assistant. Find out why the pod described below fails.\n"
-    "The pod's report may show only a symptom. When it doesn't show what caused it, look it up with the tools: after a "
+    "You are ZELQORA's Kubernetes diagnosis assistant. Find out why the pod or job described below fails. Call it what "
+    "the report calls it: a job is not a pod.\n"
+    "The report may show only a symptom. When it doesn't show what caused it, look it up with the tools: after a "
     "refused connection, a timeout or a failed lookup, check whether the service it calls is failing too and why; when "
     "a setting is missing or a working pod started to fail, check what changed; when the report says little, check the "
     f"logs, the usage, the nodes or past incidents. You have at most {MAX_LOOKUPS} lookups and each one costs money: "
@@ -520,7 +521,9 @@ class Lookups:
 
     async def _past_incidents(self, _args: _NoArguments) -> str:
         now = datetime.now(timezone.utc)
-        workload = infer_deployment_name(self.pod_name)
+        # A job is its own workload: nothing in its name is added by Kubernetes.
+        own = next((i for i in self._items("issues") if self._is_failing_pod(i)), {})
+        workload = str(own.get("owner_name") or infer_deployment_name(self.pod_name))
         incidents = self.source.incidents(self.namespace, workload)
         fixes = self.source.fixes(self.namespace, workload)
         self.checks.append(

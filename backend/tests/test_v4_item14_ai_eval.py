@@ -216,15 +216,10 @@ def test_the_evaluation_set_is_well_formed():
     assert sum(1 for c in CASES if c["expect"].get("root_cause_must_not_mention")) >= 2
 
 
-# The planner's kinds that changed since the set was written. A change to the set itself starts a paid evaluation of the
-# AI model, which these don't concern: move them there with its next change.
-PLANNER_NOW = {"executable-not-found": "cannot_start"}  # v5 item 25: was "crash_loop"
-
-
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_the_built_in_planner_classifies_each_incident_as_expected(case):
     plan = diagnose_pod_issue(**case["incident"])["fix_plan"]
-    assert plan["kind"] == PLANNER_NOW.get(case["id"], case["expect"]["planner_kind"])
+    assert plan["kind"] == case["expect"]["planner_kind"]
 
 
 # --- Scoring -------------------------------------------------------------------------------------------------------
@@ -281,7 +276,7 @@ def test_unscored_actions_are_left_out_of_the_action_rate():
 @pytest.mark.parametrize("valid_cases, passed", [(18, True), (17, True), (16, False)])
 def test_the_validity_threshold(valid_cases, passed):
     results = [ai_eval.score_case(c, _perfect_answer(c)) for c in CASES[:valid_cases]]
-    results += [ai_eval.score_case(c, None) for c in CASES[valid_cases:]]
+    results += [ai_eval.score_case(c, None) for c in CASES[valid_cases:18]]
     assert len(results) == 18
     assert ai_eval.summarize(results, {"cause": 0.0, "action": 0.0})["passed"] is passed
 

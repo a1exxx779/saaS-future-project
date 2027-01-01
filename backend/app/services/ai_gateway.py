@@ -40,7 +40,7 @@ from app.services.ai_providers import (
     resolve_base_url,
     stored_provider,
 )
-from app.services.copilot_context import COPILOT_PROMPT, last_report, with_fleet_facts
+from app.services.copilot_context import COPILOT_PROMPT, SENT_FROM_THE_CHAT, last_report, with_fleet_facts
 from app.services.fix_planner import plan_fix
 
 logger = logging.getLogger("ai_gateway")
@@ -840,9 +840,11 @@ async def call_custom_ai_copilot(
     observability_context: Optional[Dict[str, Any]] = None,
     config: Optional[Dict[str, Any]] = None,
     lookups: Optional[Lookups] = None,
+    reported: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Asks the org's model why a pod fails. Returns the validated diagnosis, or None (the caller then uses the built-in
+    """Asks the org's model why a pod or a job fails. Returns the validated diagnosis, or None (the caller then uses the built-in
     one) when no model is configured, the call fails, or the answer doesn't match `LlmDiagnosis`.
+    `reported` is the whole issue from the agent, with figures the other arguments don't have.
 
     `config` replaces the org's AI settings; the evaluation (`backend/scripts/ai_eval.py`) passes the model it scores.
     With `lookups`, and when the organization turned the investigation on, the model may look evidence up first; the
@@ -864,6 +866,7 @@ async def call_custom_ai_copilot(
         recent_events=recent_events,
         restart_count=restart_count,
         observability_context=observability_context,
+        reported=reported,
     )
     if lookups is not None and is_investigation_enabled(config=cfg):
         try:
@@ -1092,13 +1095,17 @@ async def call_copilot_chat(
                     for p in crashing_pods[:5]
                 ]
             )
-            fixable = next((p for p in crashing_pods if (p.get("fix_plan") or {}).get("automatic")), None)
-            next_step = (
-                f"**Next fix ({fixable['pod_name']}):** {fixable['fix_plan']['fix']}\n"
-                f"```bash\n{fixable['fix_plan']['command']}\n```"
-                if fixable
-                else "None of these has a safe automatic fix; each pod's details in the cluster view say what to do."
-            )
+            fixable = [p for p in crashing_pods if p["fix_plan"].get("automatic")]
+            from_here = next((p for p in fixable if p["fix_plan"]["action"] in SENT_FROM_THE_CHAT), None)
+            measuring = next((p for p in crashing_pods if p["fix_plan"].get("measuring")), None)
+            if from_here:
+                next_step = f"**Next fix ({from_here['pod_name']}):** {from_here['fix_plan']['fix']}\n```bash\n{from_here['fix_plan']['command']}\n```"
+            elif fixable:
+                next_step = f"**Next fix ({fixable[0]['pod_name']}):** {fixable[0]['fix_plan']['fix']}\n\nSend it from its incident, on the Incidents page."
+            elif measuring:
+                next_step = f"**No fix yet ({measuring['pod_name']}):** {measuring['fix_plan']['fix']}"
+            else:
+                next_step = "None of these has a safe automatic fix. Each incident says what to do by hand."
             reply = (
                 f"**Your clusters:**\n\n"
                 f"- **Clusters:** {total_clusters}\n"

@@ -497,7 +497,7 @@ EOF
 
 **You should see**
 
-- Within about a minute, an incident for the job `migrate`, with `no such table: orders` from its log.
+- Within about a minute, an incident for the job `migrate`, with `no such table: orders` from its log. With your own AI on, the cause is in its words: it names the missing table, and speaks of a job, not of a pod.
 - The fix: **Run the job again**. It waits for approval with every rule, also when you start it.
 
 Remove the cause, then approve the fix:

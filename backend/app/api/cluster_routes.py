@@ -44,7 +44,7 @@ from app.models.schemas import (
 from app.services.ai_copilot import diagnose_pod_issue
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import remove_cluster_from_destinations
-from app.services.analysis_worker import get_cached_diagnosis
+from app.services.analysis_worker import get_cached_diagnosis, job_run
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.cluster_overview import (
     SUMMARY_LISTS,
@@ -268,7 +268,7 @@ def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: Use
         if issue.root_cause and issue.suggested_action:
             continue
 
-        diag = get_cached_diagnosis(cluster_id, issue.pod_name, issue.status, issue.restart_count, issue.namespace)
+        diag = get_cached_diagnosis(cluster_id, issue.pod_name, issue.status, issue.restart_count, issue.namespace, job_run({"job": issue.job}))
         if not diag:
             diag = diagnose_pod_issue(
                 pod_name=issue.pod_name,
