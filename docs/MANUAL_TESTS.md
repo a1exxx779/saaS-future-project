@@ -66,6 +66,11 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [A5](#a5-forgot-password) Forgot password | partly | not yet |
 | [A6](#a6-two-factor) Two-factor | partly | not yet |
 | [A7](#a7-delete-an-organization) Delete an organization | partly | not yet |
+| **Signing in with Okta** | | |
+| [S1](#s1-sign-in-through-okta) Sign in through Okta | partly | not yet |
+| [S2](#s2-okta-adds-an-account) Okta adds an account | partly | not yet |
+| [S3](#s3-a-group-gives-a-role) A group gives a role | partly | not yet |
+| [S4](#s4-somebody-leaves-the-company) Somebody leaves the company | partly | not yet |
 | **Everything else** | | |
 | [O1](#o1-an-alert-by-email-slack-or-teams) An alert by email, Slack or Teams | partly | not yet |
 | [O2](#o2-an-alert-from-another-tool) An alert from another tool | partly | not yet |
@@ -79,7 +84,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [O10](#o10-on-a-phone) On a phone | partly | not yet |
 | [T1](#t1-somebody-new-finds-and-fixes-a-problem) Somebody new finds and fixes a problem | no | not yet |
 
-Not here yet, because each needs an account somewhere else: single sign-on with Okta or Microsoft Entra ID, approving from Slack, alerts from PagerDuty and Opsgenie, Argo CD and Flux, Prometheus and Loki, and private repositories on GitLab, Bitbucket and Azure DevOps.
+Not here yet, because each needs an account somewhere else: single sign-on with Microsoft Entra ID, approving from Slack, alerts from PagerDuty and Opsgenie, Argo CD and Flux, Prometheus and Loki, and private repositories on GitLab, Bitbucket and Azure DevOps.
 
 ---
 
@@ -986,6 +991,173 @@ To test it for everybody: under **Settings**, **Sign-in**, require it. The perso
 
 ---
 
+## Signing in with Okta
+
+Okta is a service companies use to manage who works there and what they may open. These tests use a free Okta account for trying things out. Do them in order: each one builds on the one before. About an hour for all four.
+
+The names of Okta's buttons come from Okta's documentation and can change. If one is called something else, write it down, and correct it here.
+
+### Before S1
+
+1. **Two free places in your organization.** Open **Settings**, **Plan**. The Free plan has 3 people. If there is no room for two more, suspend somebody under **People**, and let them back in afterwards.
+2. **An Okta account.** Open <https://developer.okta.com/signup/>, choose **Sign up for Integrator Free Plan**, and follow the email Okta sends. Okta asks for a business email address and can refuse a private one. Setting up a second factor for yourself is part of it.
+3. **Okta's admin page.** Sign in to your new Okta address. If you see your apps and not the menu **Directory** and **Applications**, press **Admin** at the top right.
+4. **Two test people.** In Okta, open **Directory**, **People**, and press **Add person**. Do this twice:
+
+   | Field | First person | Second person |
+   |---|---|---|
+   | First name, Last name | Anna Test | Ben Test |
+   | Username, Primary email | `you+anna@gmail.com` | `you+ben@gmail.com` |
+
+   Use your own address in front of the `+`. Gmail delivers both to your own inbox, and Okta and ZELQORA treat them as two people. Tick **I will set password**, choose one, and untick **User must change password on first login**. Then press **Save**.
+
+**Don't give yourself the app in Okta.** The address that runs the ZELQORA server can only sign in with its password, and ZELQORA refuses it here on purpose. Your own sign-in doesn't change during these tests.
+
+Use a **private window** for Anna and Ben, so that you stay signed in as yourself in the normal one.
+
+### S1. Sign in through Okta
+
+**Do, in ZELQORA**
+
+1. Open **Settings**, **Sign-in**. Under **Single sign-on with SAML**, press **Set up SAML**. Leave this page open.
+
+**Do, in Okta**
+
+2. Open **Applications**, **Applications**, and press **Create App Integration**. If Okta asks which wizard, choose **Classic experience**. Choose **SAML 2.0** and press **Next**.
+3. App name: `ZELQORA test`. Press **Next**.
+4. Fill in these fields and leave everything else as it is:
+
+   | In Okta | What to enter |
+   |---|---|
+   | Single sign-on URL | In ZELQORA: **Assertion consumer service (ACS / Reply URL)** |
+   | Audience URI (SP Entity ID) | In ZELQORA: **Entity ID (Audience URI)** |
+   | Name ID format | EmailAddress |
+   | Application username | Okta username |
+
+5. Press **Next**. Say that it is an internal app you created, and press **Finish**.
+6. On the app's **Sign On** tab, press **View SAML setup instructions**. Leave that page open.
+7. On the app's **Assignments** tab, press **Assign**, **Assign to People**, and choose Anna only.
+
+**Do, in ZELQORA again**
+
+8. Fill in the form with what Okta's instructions show:
+
+   | In ZELQORA | In Okta's instructions |
+   |---|---|
+   | **Name shown at sign-in** | Type `Okta` |
+   | **Identity provider’s entity ID (issuer)** | Identity Provider Issuer |
+   | **Identity provider’s sign-in address (SSO URL, HTTP-Redirect)** | Identity Provider Single Sign-On URL |
+   | **Signing certificate (PEM; add a second one while you replace it)** | X.509 Certificate, with its BEGIN and END lines |
+
+   Keep **Role of new members** on **Viewer**, and **Create an account at somebody’s first sign-in** ticked.
+9. Tick **Let members sign in with SAML** and press **Save SAML settings**. Copy the **Organization ID** that now appears.
+10. In a private window, open ZELQORA and press **Sign in with SSO**. Enter the Organization ID and press **Continue with Okta (SAML)**. Sign in to Okta as Anna. If Okta asks her for a second factor, set one up, for example in an authenticator app.
+
+**You should see**
+
+- After step 9: **On**, and "Members can sign in with Okta."
+- After step 10: the doors open, and Anna is signed in to ZELQORA without a ZELQORA password.
+- Under **Settings**, **People**, in your own window: Anna, as a Viewer. Her name is the first part of her address, because these steps send nothing else.
+- On **Changes**, **Audit Log**: **Sign-in with SSO (SAML)**.
+
+**Also try:** in Okta's own page, as Anna, press the tile of the app. ZELQORA answers that the sign-in wasn't started from ZELQORA. That is right: it only accepts sign-ins that start on its own page.
+
+### S2. Okta adds an account
+
+Needs S1.
+
+**Do, in ZELQORA**
+
+1. Open **Settings**, **Sign-in**. Under **Automatic accounts (SCIM)**, press **Set up SCIM**, and then **Create a SCIM token**. Copy the token: it is shown only once. Don't put it in a screenshot.
+2. Under **Single sign-on with SAML**, press **Change the SAML settings**, untick **Create an account at somebody’s first sign-in**, and save. From now on, only Okta adds people.
+
+**Do, in Okta**
+
+3. Open the app's **General** tab. Beside **App Settings**, press **Edit**, set **Provisioning** to **SCIM**, and press **Save**. If there is no such choice, Okta has to turn it on for your account: see [If Okta does nothing](#if-okta-does-nothing).
+4. Open the new **Provisioning** tab, **Integration**, and press **Edit**:
+
+   | In Okta | What to enter |
+   |---|---|
+   | SCIM connector base URL | In ZELQORA: **SCIM base URL (Tenant URL)** |
+   | Unique identifier field for users | `userName` |
+   | Supported provisioning actions | Tick Push New Users, Push Profile Updates and Push Groups |
+   | Authentication Mode | HTTP Header |
+   | Authorization | The token |
+
+5. Press **Test Connector Configuration**, and then **Save**. If the test says 401, put the word `Bearer` and a space in front of the token.
+6. Still under **Provisioning**, open **To App** and press **Edit**. Turn on **Create Users**, **Update User Attributes** and **Deactivate Users**, and press **Save**.
+7. On **Assignments**, assign the app to Ben.
+
+**You should see**
+
+- After step 5: Okta says that the connector works.
+- Within a minute after step 7: Ben under **Settings**, **People**, as an active Viewer, although he never signed in.
+- On the **Audit Log**: **User added through SCIM**.
+- Ben can sign in the way Anna did.
+
+Okta may mark Anna, because she got the app before this was set up. She can still sign in. If Okta offers **Provision User** beside her, press it, and it takes over her account too.
+
+**Also try:** change Ben's last name in Okta. ZELQORA shows the new name within a minute.
+
+### S3. A group gives a role
+
+Needs S2.
+
+**Do**
+
+1. In Okta, open **Directory**, **Groups**, and add a group `zelqora-operators`. Put Ben in it. Don't use this group to assign the app: Okta doesn't support one group for both.
+2. On the app's **Push Groups** tab, press **Push Groups**, **Find groups by name**, choose the group, and press **Save**.
+3. In ZELQORA, reload **Settings**, **Sign-in**. Under **Groups and roles**, give the group the role **Operator**. ZELQORA first says whose role that changes. Press **Give the role Operator**.
+4. Look at Ben under **People**.
+5. In Okta, take Ben out of the group. Wait a minute, and look again.
+
+**You should see**
+
+- After step 2: the group in ZELQORA, with 1 member and no role. Nobody's role has changed.
+- In step 3: Ben's name, from Viewer to Operator, before you press the button.
+- After step 4: Ben is an Operator.
+- After step 5: Ben is a Viewer again.
+
+### S4. Somebody leaves the company
+
+Needs S2. This is the test that matters most: whoever leaves must lose access at once, without anybody thinking of ZELQORA.
+
+**Do**
+
+1. Sign in as Ben in a private window and leave it open.
+2. In Okta, take the app away from Ben: on **Assignments**, press the cross beside his name.
+3. Wait a minute. In Ben's window, open another page of ZELQORA.
+4. Try to sign in as Ben again.
+5. Give Ben the app back in Okta.
+
+**You should see**
+
+- After step 2: Ben is **Suspended** under **People**, and the audit log says **User changed through SCIM**.
+- After step 3: Ben's window is signed out.
+- After step 4: he doesn't get in.
+- After step 5: he is active again, and can sign in.
+
+**Clean up after S1 to S4**
+
+1. In ZELQORA, on **Sign-in**: set the group to **No role**, press **Take the role off**, and remove the group. Press **Change the SCIM settings**, and **Revoke** beside the token. Press **Change the SAML settings**, untick **Let members sign in with SAML** and save.
+2. Under **People**, remove Anna and Ben, and let back in whoever you suspended before S1.
+3. In Okta, deactivate the app. Okta closes a free account by itself when nobody signs in for 90 days.
+
+### If Okta does nothing
+
+| What you see | What it means |
+|---|---|
+| The connector test works, but assigning somebody changes nothing in ZELQORA. In Okta, **Reports**, **System Log** shows no line that starts with `application.provision` | Provisioning isn't running in your Okta account. Others reported this in 2026, and Okta fixed it for each account after a post on [its developer forum](https://devforum.okta.com/t/scim-provisioning-never-runs-on-the-integrator-trial-org/34854) |
+| Okta shows a red mark beside somebody, with an error | Read the error there, and the same line on ZELQORA's **Audit Log**, which says why ZELQORA refused |
+| "every place is taken" | The plan has no room: see step 1 of [Before S1](#before-s1) |
+| "This address can't use single sign-on here" | You signed in to Okta as yourself. Use Anna or Ben in a private window |
+| "The identity provider's answer is meant for a different service" | The **Entity ID** and the **ACS** address are swapped or cut off in Okta |
+| "The identity provider's signature is not valid for the saved certificate" | Copy the certificate again, with its BEGIN and END lines |
+
+Write what you saw in the issue of the round, without tokens or addresses.
+
+---
+
 ## Everything else
 
 ### O1. An alert by email, Slack or Teams
@@ -1221,6 +1393,12 @@ Cluster (for example minikube in Codespaces):
 - [ ] A5 Forgot password
 - [ ] A6 Two-factor
 - [ ] A7 Delete an organization
+
+**Signing in with Okta**
+- [ ] S1 Sign in through Okta
+- [ ] S2 Okta adds an account
+- [ ] S3 A group gives a role
+- [ ] S4 Somebody leaves the company
 
 **Everything else**
 - [ ] O1 An alert by email, Slack or Teams
