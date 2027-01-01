@@ -299,6 +299,8 @@ def ago(at: Optional[datetime], now: datetime) -> str:
     if moment is None:
         return "at an unknown time"
     minutes = max(0, int((now - moment).total_seconds() // 60))
+    if minutes < 1:
+        return "less than a minute ago"
     if minutes < 60:
         return f"{minutes} min ago"
     if minutes < 48 * 60:
