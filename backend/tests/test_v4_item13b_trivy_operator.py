@@ -349,7 +349,7 @@ def test_the_agent_sends_the_summary_with_each_push():
         patch("app.agent.push_agent.fetch_pod_metrics", return_value={}),
     ):
         telemetry = push_agent.collect_cluster_telemetry("c1")
-    assert telemetry["agent_version"] == "1.24.0"
+    assert telemetry["agent_version"] == "1.25.0"
     assert telemetry["trivy_operator"]["vulnerabilities"]["status"] == "not_installed"
 
 

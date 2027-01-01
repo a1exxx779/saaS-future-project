@@ -74,6 +74,10 @@ spec:
             - name: UNREADY_AFTER_SECONDS
               value: {{ .Values.unreadyAfterSeconds | quote }}
             {{- end }}
+            {{- if .Values.initAfterSeconds }}
+            - name: INIT_AFTER_SECONDS
+              value: {{ .Values.initAfterSeconds | quote }}
+            {{- end }}
             {{- if .Values.volumeFullPercent }}
             - name: VOLUME_FULL_PERCENT
               value: {{ .Values.volumeFullPercent | quote }}
