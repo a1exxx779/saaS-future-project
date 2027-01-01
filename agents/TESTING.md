@@ -32,6 +32,10 @@ Record verified commands here:
 - Do not weaken assertions or delete tests to obtain a green run.
 - Frontend coverage has floors (`test.coverage.thresholds` in `frontend/vite.config.js`). Don't lower one to get a green run: add the missing tests. Raise a floor when coverage has risen for good (keep it about a point under, since coverage moves a few tenths between runs).
 
+## Tests by hand
+
+`docs/MANUAL_TESTS.md` has the steps to try each capability on a real cluster. When a change adds a capability, or changes a button, a waiting time or what a fix does, change its test there too.
+
 ## Reporting
 
 For each check, report one of:
