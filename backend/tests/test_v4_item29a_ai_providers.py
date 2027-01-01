@@ -321,8 +321,9 @@ def test_the_copilot_chat_answers_with_claude(claude, monkeypatch):
     assert reply["content"] == "Raise the memory limit of api."
     assert reply["provider"] == "Anthropic (claude-opus-5-5)"
     (call,) = claude.calls
-    assert "ZELQORA Autonomous SRE Copilot" in call["system"]
-    assert call["messages"] == [{"role": "user", "content": "What is failing?"}]
+    assert call["system"].startswith("You are ZELQORA's copilot.")
+    (question,) = call["messages"]
+    assert question["role"] == "user" and question["content"].endswith("</clusters>\n\nWhat is failing?")
     assert "output_config" in call and "format" not in call["output_config"]
 
 

@@ -1215,9 +1215,11 @@ This plays the part of Alertmanager.
 **Do**
 
 1. With a failing app in `shop`, open the copilot at the top of the page and ask: "Are any pods failing?"
-2. On the incident, open **Ask the copilot about this incident** and ask: "What should I do?"
+2. Ask: "Why does it fail?", with the name of the app. Then: "How do I fix it?"
+3. Stop the agent as in C3, wait two minutes, and ask: "Is every cluster reporting?" Start the agent again afterwards.
+4. On the incident, open **Ask the copilot about this incident** and ask: "What should I do?"
 
-**You should see:** it names the app that really fails, and nothing that doesn't exist. Where it offers a fix, it is the same one as on the incident, and it runs only after you press **Send the fix**, under the same rules.
+**You should see:** it names the app that really fails, and nothing that doesn't exist. It gives the cause that the incident shows too, with the error. Where it offers a fix, it is the same one as on the incident, and it runs only after you press **Send the fix**, under the same rules. For a failed job, a full volume or a request that is too high, it sends you to the incident's page instead. With the agent off, it says that the cluster sends no data and how old its last report is.
 
 Try both with your own AI on, and off. Without one, answers come from the built-in rules.
 

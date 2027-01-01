@@ -17,7 +17,7 @@ export interface AiChatWindowProps {
   onViewChange: (view: CopilotView) => void;
 }
 
-const SUGGESTIONS = ['Are any pods failing?', 'How to fix Exit Code 137?', 'What is idle and costs money?', 'kubectl cheat sheet'];
+const SUGGESTIONS = ['Are any pods failing?', 'How to fix Exit Code 137?', 'Is every cluster reporting?', 'kubectl cheat sheet'];
 
 /** The copilot's window, for questions about every cluster. The button that opens it is in the header, where it covers
  * nothing. One about a single incident is on the incident's page (IncidentCopilot). */
@@ -27,7 +27,7 @@ export default function AiChatWindow({ clusters = [], user, triggerToast, view, 
   const windowRef = useRef<HTMLDivElement>(null);
   const provider = useCopilotProvider(isOpen);
   const chat = useCopilotChat({
-    greeting: 'I can see what your clusters last reported. Ask me why a pod fails, how to fix it, or what is idle.', clusters,
+    greeting: 'I can see what your clusters last reported. Ask me what fails, why, and how to fix it.', clusters,
   });
 
   // The button is far from the window in the page, so the keyboard follows: in when it opens, back when it closes.

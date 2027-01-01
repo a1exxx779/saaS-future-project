@@ -8,7 +8,7 @@ export interface ProposedCommand {
 
 /** What a kubectl command in the copilot's answer would change. */
 export function parseProposedCommand(code: string): ProposedCommand {
-  const target = /deployment\/([a-zA-Z0-9_-]+)/.exec(code) || /pod\/([a-zA-Z0-9_-]+)/.exec(code) || /pod\s+([a-zA-Z0-9_-]+)/.exec(code);
+  const target = /(?:deployment|statefulset|daemonset)\/([a-zA-Z0-9_-]+)/.exec(code) || /pod\/([a-zA-Z0-9_-]+)/.exec(code) || /pod\s+([a-zA-Z0-9_-]+)/.exec(code);
   let action: string | null = null;
   if (!code.includes('kubectl')) action = null;
   else if (/--limits[= ]\S*memory=/.test(code)) action = 'scale_memory';

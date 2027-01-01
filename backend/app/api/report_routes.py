@@ -1,7 +1,5 @@
 """Reporting (measured executive fleet report, audit exports) and system settings endpoints."""
 
-import json
-import logging
 import tempfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -10,7 +8,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
@@ -25,9 +23,10 @@ from app.db.models import (
     UserDB,
 )
 from app.services.audit import get_client_ip, org_audit_rows_query, record_audit_event
+from app.services.cluster_overview import SILENT_AGENT_POD, SUMMARY_LISTS
+from app.services.copilot_context import cluster_context, context_from_browser, fleet_context
 from app.services.cost_radar import calculate_idle_cost_leaks
-from app.services.fix_planner import plan_fix
-from app.services.incident_story import BUILT_IN_ANSWERS, built_in_answer, incident_story, question_about
+from app.services.incident_story import BUILT_IN_ANSWERS, NO_DATA_NOW, built_in_answer, incident_story, question_about
 from app.services.metrics_trend import INCIDENT_RETENTION_DAYS, METRICS_RETENTION_DAYS, purge_expired_metrics
 from app.services.scorecard_service import compute_incident_mttr_and_uptime, incidents_in_window, parse_incident_dt
 
@@ -286,33 +285,22 @@ class CopilotChatRequestBody(BaseModel):
 
 
 def _build_fleet_context_sync(db: Session, user: UserDB) -> dict:
-    org_clusters = scoped_query(db, ClusterDB, user).all()
-    crashing_pods = []
-    for c in org_clusters:
-        if c.raw_telemetry_json:
-            try:
-                raw = json.loads(c.raw_telemetry_json)
-                deployments = raw.get("deployments") or []
-                for iss in (raw.get("issues") or []):
-                    if not isinstance(iss, dict):
-                        continue
-                    crashing_pods.append(
-                        {
-                            "pod_name": iss.get("pod_name") or iss.get("pod") or "workload",
-                            "namespace": iss.get("namespace") or "default",
-                            "status": iss.get("status") or "Error",
-                            # The copilot proposes the same fix as the Heal button, not its own.
-                            "fix_plan": plan_fix(iss, deployments),
-                        }
-                    )
-            except Exception as exc:
-                logging.getLogger(__name__).warning("Failed to parse telemetry JSON for copilot context: %s", exc)
-    return {
-        "total_clusters": len(org_clusters),
-        "total_pods": sum((c.total_pods or 0) for c in org_clusters),
-        "crashing_pods": crashing_pods,
-        "clusters_summary": ", ".join(f"{c.name} ({c.overall_status})" for c in org_clusters),
-    }
+    """What each of the organization's clusters last reported, and whether it still does."""
+    clusters = []
+    for c in scoped_query(db, ClusterDB, user).options(selectinload(ClusterDB.token)).order_by(ClusterDB.created_at, ClusterDB.id):
+        overview = stored_overview(c, SUMMARY_LISTS)
+        clusters.append(cluster_context(
+            c.name,
+            overview.overall_status,
+            # That an agent is silent is said of its cluster, not as a failing pod.
+            [i.model_dump(mode="json") for i in overview.issues if (i.namespace, i.pod_name) != SILENT_AGENT_POD],
+            overview.deployments,
+            total_pods=overview.total_pods,
+            reported_at=c.last_telemetry_pushed_at,
+            no_data_now=overview.overall_status in NO_DATA_NOW,
+            is_demo=bool(c.is_mock),
+        ))
+    return fleet_context(clusters)
 
 
 @router.post("/copilot/chat")
@@ -326,7 +314,7 @@ async def copilot_conversational_chat(
 
     story = await run_in_threadpool(incident_story, db, body.incident_id, user, stored_overview) if body.incident_id else None
     live_ctx = await run_in_threadpool(_build_fleet_context_sync, db, user)
-    fleet_ctx = live_ctx if (live_ctx.get("total_clusters", 0) > 0 or not body.fleet_context) else body.fleet_context
+    fleet_ctx = live_ctx if live_ctx["total_clusters"] or not body.fleet_context else context_from_browser(body.fleet_context)
 
     msgs = [{"role": m.role, "content": m.content} for m in body.messages[-20:]]
     if story is None:
