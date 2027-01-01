@@ -116,6 +116,7 @@ def question_about(story: dict[str, Any], question: str) -> str:
             log_tail=issue.get("log_tail"),
             recent_events=issue.get("recent_events"),
             restart_count=issue.get("restart_count"),
+            reported=issue,
         ),
         f"Cluster: {story['cluster_name']}",
         f"Incident: {story['issue_type']}, {story['severity']}, "

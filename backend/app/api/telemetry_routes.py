@@ -43,6 +43,7 @@ from app.services.analysis_worker import (
     analysis_worker,
     apply_diagnosis_to_issue,
     get_cached_diagnosis,
+    job_run,
 )
 from app.services.audit import get_client_ip, record_audit_event
 from app.services.change_tracking_service import (
@@ -799,7 +800,7 @@ def _ingest_telemetry_db_sync(
         active_issue_pods.add(pod_key(p_ns, p_name))
         issues_for_worker.append(dict(iss_dict))
 
-        diag = get_cached_diagnosis(c_id, p_name, p_status, p_restarts, p_ns)
+        diag = get_cached_diagnosis(c_id, p_name, p_status, p_restarts, p_ns, job_run(iss_dict))
         if not diag:
             diag = diagnose_pod_issue(
                 pod_name=p_name,

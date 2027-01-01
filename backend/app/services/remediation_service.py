@@ -21,6 +21,7 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_diagnosis import NOT_FOR_THE_MODEL
 from app.services.ai_gateway import (
     call_custom_ai_copilot,
     get_ai_config,
@@ -592,7 +593,7 @@ async def run_autonomous_ai_cluster_scan_service(
             )
 
         diag = None
-        if is_custom_ai_ready(org_id=user.org_id):
+        if p_status not in NOT_FOR_THE_MODEL and is_custom_ai_ready(org_id=user.org_id):
             try:
                 diag = await call_custom_ai_copilot(
                     pod_name=p_name,
@@ -609,6 +610,7 @@ async def run_autonomous_ai_cluster_scan_service(
                     lookups=investigations.lookups_for(
                         db, org_id=user.org_id, cluster=cluster, namespace=p_ns, pod_name=p_name
                     ),
+                    reported=iss,
                 )
             except Exception:
                 diag = None

@@ -27,6 +27,7 @@ from app.core.time_utils import parse_utc_datetime
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, utc_now_str
 from app.services.ai_copilot import diagnose_pod_issue
+from app.services.ai_diagnosis import NOT_FOR_THE_MODEL
 from app.services.ai_gateway import call_custom_ai_copilot, is_custom_ai_ready
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import alert_for_incident, schedule_alerts
@@ -100,16 +101,27 @@ def compute_restart_bucket(restart_count: int) -> int:
     return 11
 
 
-def build_diag_cache_key(cluster_id: str, pod_name: str, status: str, restart_count: int, namespace: Optional[str] = None) -> str:
+def job_run(issue: dict[str, Any]) -> str:
+    """Which run of a job an issue is about, and whether Kubernetes still tries it; empty for a pod. All runs share the
+    name of the job and no restart count, and each can fail for a cause of its own."""
+    job = issue.get("job")
+    if not isinstance(job, dict) or not job.get("name"):
+        return ""
+    return f"{job['name']}{' (trying)' if job.get('still_trying') else ''}"
+
+
+def build_diag_cache_key(
+    cluster_id: str, pod_name: str, status: str, restart_count: int, namespace: Optional[str] = None, run: str = ""
+) -> str:
     bucket = compute_restart_bucket(restart_count)
     # With the namespace: two namespaces' `redis-0` have different logs and causes.
-    return f"{cluster_id}:{namespace_of(namespace)}/{pod_name}:{status}:{bucket}"
+    return f"{cluster_id}:{namespace_of(namespace)}/{pod_name}:{status}:{bucket}{f':{run}' if run else ''}"
 
 
 def get_cached_diagnosis(
-    cluster_id: str, pod_name: str, status: str, restart_count: int, namespace: Optional[str] = None
+    cluster_id: str, pod_name: str, status: str, restart_count: int, namespace: Optional[str] = None, run: str = ""
 ) -> Optional[dict[str, Any]]:
-    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace)
+    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace, run)
     cached = _DIAGNOSIS_CACHE.get(key)
     if cached:
         return cached
@@ -131,9 +143,10 @@ def get_cached_diagnosis(
 
 
 def set_cached_diagnosis(
-    cluster_id: str, pod_name: str, status: str, restart_count: int, diag: dict[str, Any], namespace: Optional[str] = None
+    cluster_id: str, pod_name: str, status: str, restart_count: int, diag: dict[str, Any], namespace: Optional[str] = None,
+    run: str = "",
 ):
-    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace)
+    key = build_diag_cache_key(cluster_id, pod_name, status, restart_count, namespace, run)
     _DIAGNOSIS_CACHE[key] = diag
     if settings.REDIS_URL and redis_usable():
         try:
@@ -241,7 +254,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                     if matched_changes >= 3:
                         break
 
-            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, p_ns)
+            diag = get_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, p_ns, job_run(iss_dict))
             obs_ctx: Optional[dict[str, Any]] = None
             if not diag and is_observability_context_enabled(org_id=org_id):
                 with step_span("logs and metrics of the pod"):
@@ -251,7 +264,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         pod_name=p_name,
                     )
 
-            if not diag and is_custom_ai_ready(org_id=org_id):
+            if not diag and p_status not in NOT_FOR_THE_MODEL and is_custom_ai_ready(org_id=org_id):
                 try:
                     with step_span("AI diagnosis"):
                         diag = await call_custom_ai_copilot(
@@ -269,6 +282,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                             lookups=investigations.lookups_for(
                                 db, org_id=org_id, cluster=cluster, namespace=p_ns, pod_name=p_name
                             ),
+                            reported=iss_dict,
                         )
                 except Exception as exc:
                     logger.warning(f"Async AI copilot call failed for {cluster_id}/{p_name}: {exc}")
@@ -294,7 +308,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                 enrich_deterministic_diagnosis_with_memory(db, diag, p_status, p_reason, p_msg, org_id=org_id)
 
             apply_diagnosis_to_issue(iss_dict, diag, deployments)
-            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag, p_ns)
+            set_cached_diagnosis(cluster_id, p_name, p_status, p_restarts, diag, p_ns, job_run(iss_dict))
             diagnosed_count += 1
 
             # Ensure incident exists and has root cause. Read, then opened if missing: one request at a time per cluster

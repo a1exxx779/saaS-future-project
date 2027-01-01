@@ -651,16 +651,26 @@ _NO_NUMBER = {
 }
 
 
-def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, undo: str) -> Optional[dict[str, Any]]:
-    """The plan for a pod that asks for more than any node has (agent 1.21.0+), or None when that isn't what it waits for."""
+def too_high_request(issue: dict) -> str:
+    """What a waiting pod asks for and the most a node gives, when that is why it waits (agent 1.21.0+). Empty otherwise."""
     facts = _facts(issue, "requests")
     asked, largest = _amounts(facts, "asked"), _amounts(facts, "largest_node")
     if not asked or asked.keys() != largest.keys():
+        return ""
+    nodes = "nodes it may run on have" if len(asked) > 1 else "node it may run on has"
+    return f"asks for {_amounts_text(asked)}, but the largest {nodes} {_amounts_text(largest)}"
+
+
+def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, undo: str) -> Optional[dict[str, Any]]:
+    """The plan for a pod that asks for more than any node has (agent 1.21.0+), or None when that isn't what it waits for."""
+    too_high = too_high_request(issue)
+    if not too_high:
         return None
+    facts = _facts(issue, "requests")
+    asked = _amounts(facts, "asked")
     why, container = facts.get("why"), facts.get("container")
     lower, used = _amounts(facts, "lower_to"), _amounts(facts, "used")
-    nodes = "nodes it may run on have" if len(asked) > 1 else "node it may run on has"
-    problem = f"Pod {issue.get('pod_name')} asks for {_amounts_text(asked)}, but the largest {nodes} {_amounts_text(largest)}. It can never start like this."
+    problem = f"Pod {issue.get('pod_name')} {too_high}. It can never start like this."
     safe = _safe_names(container, app, ns) and issue.get("owner_kind") in _WORKLOAD_KINDS
     known = safe and lower.keys() == asked.keys() and used.keys() == asked.keys() and all(lower[r] > 0 for r in lower)
     numbers = ",".join(f"{r}={round(v * 1000)}m" if r == "cpu" else f"{r}={round(v)}Mi" for r, v in lower.items())
