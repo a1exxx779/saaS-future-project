@@ -136,6 +136,44 @@ spec:
           readinessProbe: {{exec: {{command: ["cat", "/tmp/ready"]}}, periodSeconds: 2}}
 """
 
+# Ends with exit code 137, as if killed, and Kubernetes doesn't say that it ran out of memory: more memory is no fix for it.
+KILLED = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: killed-app, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: killed-app}}}}
+  template:
+    metadata: {{labels: {{app: killed-app}}}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "sleep 2; echo 'stopped from outside'; exit 137"]
+          resources: {{limits: {{memory: 32Mi}}}}
+"""
+
+# Its init container waits for a service that doesn't exist (the agent in CI reports one that runs for more than a minute).
+WAITING_INIT = f"""
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: init-waits, namespace: {NS}}}
+spec:
+  replicas: 1
+  selector: {{matchLabels: {{app: init-waits}}}}
+  template:
+    metadata: {{labels: {{app: init-waits}}}}
+    spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.36
+          command: ["sh", "-c", "while true; do echo 'waiting for orders-db'; sleep 2; done"]
+      containers:
+        - name: app
+          image: nginx:alpine
+"""
+
 def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never", settings: str = "") -> str:
     """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data;
     `settings` a ConfigMap that may be missing, as environment variables."""
@@ -299,7 +337,7 @@ def deploy() -> None:
     node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
     subprocess.run(["docker", "exec", node, "sh", "-c", f"mkdir -p {SMALL_DISK} && mount -t tmpfs -o size=64m tmpfs {SMALL_DISK}"],
                    check=True, timeout=60)
-    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, BIG_DB, *JOBS, full_volume(node)):
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
     for name, cpu in (("big-web", "100m"), ("big-new", "500")):  # without copies until it asks for that: big-new must never run
         kubectl("create", "deployment", name, "--image=nginx:alpine", "--replicas=0", "-n", NS)
@@ -802,7 +840,7 @@ def main() -> int:
         api,
         {
             "oom-app-": "oom_killed", "web-": "image_not_found", "crasher-": "crash_loop", "lonely": "not_a_deployment",
-            "slowfail-": "crash_loop", "oom-sts-": "oom_killed",
+            "slowfail-": "crash_loop", "oom-sts-": "oom_killed", "killed-app-": "crash_loop", "init-waits-": "stuck_starting",
         },
     )
     failures: list[str] = []
@@ -819,6 +857,13 @@ def main() -> int:
     lonely = issues["lonely"]["fix_plan"]
     expect(lonely["action"] is None, "a pod with no controller gets no automatic fix")
     expect(issues["oom-app-"]["fix_plan"]["action"] == "scale_memory", "out of memory -> raise the memory limit")
+    killed = issues["killed-app-"]
+    expect(killed["status"] != "OOMKilled" and killed["fix_plan"]["action"] is None and "was killed (exit code 137)" in killed["fix_plan"]["problem"],
+           f"a killed app isn't called out of memory (is {killed['status']}: {killed['fix_plan']['problem']})")
+    waits = issues["init-waits-"]
+    expect((waits["status"], waits["container_name"], waits["fix_plan"]["action"]) == ("InitNotFinished", "wait-for-db", None)
+           and "waiting for orders-db" in (waits.get("log_tail") or ""),
+           f"an init container that never finishes is reported with its log (is {waits['status']}: {waits['fix_plan']['problem']})")
     expect(issues["web-"]["fix_plan"]["action"] == "rollback", "missing image after a rollout -> roll back")
     # What a pull request with this rollback needs: the image of each version, and that nothing else differs.
     reported = api.call("GET", f"/clusters/{api.cluster_id}").get("deployments") or []

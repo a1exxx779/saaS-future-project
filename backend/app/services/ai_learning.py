@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.db.models import ClusterDB, IncidentMemoryDB, utc_now_str
+from app.services.fix_planner import ran_out_of_memory
 
 logger = logging.getLogger("ai_learning")
 
@@ -15,7 +16,7 @@ def generate_error_signature(status: str, last_reason: Optional[str] = None, mes
     reason_str = str(last_reason or "").lower()
     msg_str = str(message or "").lower()
 
-    if "137" in reason_str or "oom" in msg_str or "oomkilled" in clean_status.lower():
+    if "oom" in msg_str or ran_out_of_memory(clean_status, reason_str, msg_str):
         return "SIG_OOM_EXIT_137_MEMORY_EXHAUSTED"
     elif "139" in reason_str or "segfault" in msg_str:
         return "SIG_SIGSEGV_EXIT_139_CORE_DUMP"

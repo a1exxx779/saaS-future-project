@@ -156,7 +156,10 @@ def test_a_crash_loop_without_an_error_code_is_one_incident_too(scan):
 MOUNT = event("FailedMount", NO_SECRET)
 TIMED_OUT = event("FailedMount", "Unable to attach or mount volumes: unmounted volumes=[certs]: timed out waiting for the condition")
 PULLING = event("Pulling", 'Pulling image "shop/api:2"', "Normal")
-RUNNING = {"name": "prepare", "state": {"running": {"startedAt": "2026-12-26T12:00:00Z"}}}
+
+
+def _at_work(seconds):
+    return {"name": "prepare", "state": {"running": {"startedAt": _ago(seconds)}}}
 
 
 def _done():
@@ -172,9 +175,10 @@ def _done():
     (lambda: starting(800), [PULLING], None),  # a large image
     (lambda: starting(800), [MOUNT, PULLING], None),  # the secret is there now
     (lambda: starting(901), [PULLING], "ContainerCreating"),
-    (lambda: starting(3000, inits=[RUNNING], reason="PodInitializing"), [], None),  # an init container at work
+    (lambda: starting(3000, inits=[_at_work(600)], reason="PodInitializing"), [], None),  # an init container at work
+    (lambda: starting(3000, inits=[_at_work(905)], reason="PodInitializing"), [], "InitNotFinished"),  # for too long (agent 1.25.0)
     (lambda: starting(3000, inits=[_done()], reason="PodInitializing"), [], None),  # it ended 30 seconds ago
-    (lambda: starting(3000, inits=[RUNNING], init_specs=[{"name": "prepare", "restartPolicy": "Always"}]), [], "ContainerCreating"),  # a sidecar
+    (lambda: starting(3000, inits=[_at_work(2990)], init_specs=[{"name": "prepare", "restartPolicy": "Always"}]), [], "ContainerCreating"),  # a sidecar
 ])
 def test_when_a_starting_pod_counts_as_stuck(scan, make_pod, events, status):
     issues = scan(make_pod(), events=events)

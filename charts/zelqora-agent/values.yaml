@@ -21,6 +21,9 @@ proxyUrlSecretKey: "proxy-url"
 # Seconds a new app may take to become ready before it is reported as failing (300 when empty). An app whose startup or
 # readiness check allows more gets that time anyway.
 unreadyAfterSeconds: ""
+# Seconds an init container may run before its app is reported as unable to start (900 when empty). Raise it when yours do
+# longer work, such as moving data.
+initAfterSeconds: ""
 # How full a volume may get, in percent, before it is reported (90 when empty; 50 to 99).
 volumeFullPercent: ""
 # The ZELQORA server's public key for signed fixes, from Add cluster or the server's /api/v1/system/status.

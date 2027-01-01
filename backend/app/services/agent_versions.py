@@ -63,6 +63,11 @@ _ADDED = [
     ("1.22.0", "The number of copies of a StatefulSet is compared with Git, as a Deployment's is."),
     ("1.23.0", "A rollback can go to your Git repository as a pull request, and shows the image it goes back to."),
     ("1.24.0", "A fix for an app that ran out of memory says which limit it sets before somebody approves it."),
+    (
+        "1.25.0",
+        "An app that can't start because an init container never finishes is reported, and one that was killed is only called "
+        "out of memory when Kubernetes says so.",
+    ),
 ]
 
 

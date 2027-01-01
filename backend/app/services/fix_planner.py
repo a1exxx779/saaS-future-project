@@ -53,6 +53,8 @@ _PENDING_STATUSES = {"pending", "unschedulable"}
 # The pod has a node, but its containers aren't created: agents from 1.18 name the event that says why.
 _STARTING_STATUSES = {"containercreating", "podinitializing", "failedmount", "failedattachvolume", "failedcreatepodsandbox"}
 _CRASH_STATUSES = {"crashloopbackoff", "error", "terminatederror", "terminatedwitherror", "highrestarts", "runcontainererror"}
+# A container that ended, in the container runtime's words: not out of memory, or it would say OOMKilled.
+_ENDED_STATUSES = {"error", "terminatederror", "terminatedwitherror"}
 # As in the agent: the container's process could not be started.
 _START_ERRORS = ("starterror", "containercannotrun")
 _DEPLOYMENT_ACTIONS = {"restart", "rollback", "scale_memory"}
@@ -89,6 +91,9 @@ def _quoted_name(message: str, kind: str) -> Optional[str]:
 
 
 _PROBE_FAILURE = re.compile(r"(?:liveness|readiness|startup) probe failed.*", re.IGNORECASE | re.DOTALL)
+_STOPPED_BY_CHECK = re.compile(r"(?:liveness|startup) probe failed|failed (?:liveness|startup) probe", re.IGNORECASE)
+# What Kubernetes calls the end of a killed container, in the texts of a report: "Error (exit code 137)", "Exit code 137: Error".
+_KILLED_AS = re.compile(r"\w+ \(exit code 137\)|exit code 137: \w+", re.IGNORECASE)
 # Kubernetes' words for a process it couldn't start: a long chain of who failed, with what matters near its end.
 _START_FAILURE = re.compile(r"(exec: .*|stat .*|chdir .*|no command specified.*)", re.DOTALL)
 
@@ -102,6 +107,20 @@ def _probe_failure(events: list[str]) -> str:
 def _start_failure(message: str) -> str:
     found = _START_FAILURE.search(message)
     return (found.group(1) if found else message).strip().removesuffix(": unknown").rstrip(".")[:300]
+
+
+def ran_out_of_memory(status: str, reason: str, message: str, events: Iterable[str] = ()) -> bool:
+    """Whether a container was killed for its memory. Exit code 137 alone only means "killed": a failed health check or a stop
+    that took too long end the same way. Kubernetes' own word for it decides, also when an agent before 1.25.0 gave the pod
+    the status OOMKilled for the exit code. Without any word (only a bare exit code), out of memory is the usual cause."""
+    events = list(events)
+    if "oomkill" in _text(reason, message, *events):
+        return True
+    if any("probe failed" in e.lower() or _STOPPED_BY_CHECK.search(e) for e in events):
+        return False
+    if "137" not in reason:
+        return status.lower() == "oomkilled"
+    return not (_KILLED_AS.search(f"{reason} {message}") or status.lower() in _ENDED_STATUSES)
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -267,6 +286,19 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             describe,
         )
 
+    if status == "initnotfinished":  # agent 1.25.0+
+        said = (message or f"Init container {container or ''} hasn't finished").strip().rstrip(".")
+        if undo_new:
+            return _undo(STUCK_STARTING, f"can't start: {said[:1].lower()}{said[1:]}.",
+                         " If that container does long work, such as moving data, let it finish instead.", needs_approval=True)
+        return _plan(
+            STUCK_STARTING,
+            f"Pod {pod} can't start: {said[:1].lower()}{said[1:]}.",
+            "Look in its log for what it waits for, often a database or another service that it can't reach. If it does long "
+            "work, such as moving data, let it finish: after a restart it begins again.",
+            f"kubectl logs {pod} -n {ns}{f' -c {container}' if container else ''}",
+        )
+
     if status in _STARTING_STATUSES:
         named = _missing_config(message)
         if named:
@@ -289,11 +321,10 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             f"kubectl get nodes; {describe}",
         )
 
-    # Out of memory: the container used more than its memory limit and was killed. Exit code 137 alone only means
-    # "killed": a failed liveness probe ends the same way, and the agent reports both as status OOMKilled.
-    probe_failed = any("probe failed" in e.lower() for e in events)
-    oom_reported = "oomkill" in _text(reason, message, *events)
-    if oom_reported or ((status == "oomkilled" or "137" in reason) and not probe_failed):
+    # Out of memory: the container used more than its memory limit and was killed.
+    out_of_memory = ran_out_of_memory(status, reason, message, events)
+    killed = not out_of_memory and "137" in reason
+    if out_of_memory:
         if no_workload:
             return _not_a_deployment(pod, ns, describe, "ran out of memory")
         # Agents from 1.24 report the limit (0: none) and the most a node can give.
@@ -403,7 +434,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
         )
 
     # A failed readiness check never stops a container: next to a crash it only says that the app is down.
-    stopped_by_check = "liveness probe failed" in all_text or "startup probe failed" in all_text
+    stopped_by_check = bool(_STOPPED_BY_CHECK.search(all_text))
     if stopped_by_check or ("readiness probe failed" in all_text and status not in _CRASH_STATUSES):
         said = _probe_failure(events)
         why = f": {said}." if said else "."
@@ -418,7 +449,7 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             describe,
         )
 
-    if status in _CRASH_STATUSES or status.startswith("exit") or "back-off" in all_text or issue.get("restart_count", 0):
+    if killed or status in _CRASH_STATUSES or status.startswith("exit") or "back-off" in all_text or issue.get("restart_count", 0):
         log_err = _first_log_error(issue.get("log_tail"))
         why = f" The last error in its log: `{log_err}`" if log_err else ""
         if no_workload:
@@ -434,6 +465,15 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
                 "Roll back to the previous version, which was running.",
                 f"kubectl rollout undo {target}",
                 "rollback",
+            )
+        if killed:
+            return _plan(
+                CRASH_LOOP,
+                f"{c_label.capitalize()} was killed (exit code 137), but Kubernetes doesn't say that it ran out of memory.{why}",
+                "ZELQORA doesn't raise the memory limit on a guess. Look in the pod's events and log for what stopped it: often a "
+                "health check that failed, or an app that took too long to stop. Kubernetes already starts it again, so a restart "
+                "doesn't help.",
+                describe,
             )
         if issue.get("restart_failed_at"):
             return _plan(
@@ -725,6 +765,7 @@ _FAILURE_FAMILIES = {
     "CreateContainerConfigError": "config",
     "FailedMount": "config",
     "ContainerCreating": "starting",
+    "InitNotFinished": "starting",
     "FailedAttachVolume": "starting",
     "FailedCreatePodSandBox": "starting",
     "NotReady": "not_ready",

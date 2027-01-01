@@ -29,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.24.0"
+AGENT_VERSION = "1.25.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -211,6 +211,22 @@ def fetch_pod_events(pod_name: str, namespace: str, limit: int = 4) -> list[str]
     except Exception as exc:
         logger.debug("Agent helper command failed: %s", exc)
     return []
+
+
+_STOPPED_BY_CHECK = re.compile(r"(?:liveness|startup) probe failed", re.IGNORECASE)
+
+
+def crash_events(pod_name: str, namespace: str, cs: dict) -> list[str]:
+    """The last events of a pod with a crashing container. For one that was killed (137) without running out of memory also
+    the last health check that failed, when that isn't among them: it says who killed it."""
+    term = (cs.get("state") or {}).get("terminated") or (cs.get("lastState") or {}).get("terminated") or {}
+    if term.get("exitCode") != 137 or term.get("reason") == "OOMKilled":
+        return fetch_pod_events(pod_name, namespace, limit=3)
+    events = fetch_pod_events(pod_name, namespace, limit=20)
+    last = events[-3:]
+    if any(_STOPPED_BY_CHECK.search(e) for e in last):
+        return last
+    return [e for e in events[:-3] if _STOPPED_BY_CHECK.search(e)][-1:] + last
 
 
 def parse_k8s_cpu_cores(val) -> float:
@@ -730,6 +746,9 @@ _STARTING_PROGRESS = ("Pulling", "Pulled", "Created", "Started")
 UNREADY_AFTER_SECONDS = 300
 _MIN_UNREADY_AFTER_SECONDS = 30
 LOST_READY_SECONDS = 120
+# An init container does its work before the app starts, and Kubernetes waits for it forever: one that waits for a
+# database that never comes looks like one that moves data. Reported after this long, as it may be either.
+INIT_AFTER_SECONDS = 900
 # The container's process could not be started (for example a command that isn't in the image): the reason Kubernetes
 # gives says what, "back-off restarting failed container" doesn't.
 _START_ERRORS = ("StartError", "ContainerCannotRun")
@@ -775,13 +794,12 @@ def start_error(cs: dict) -> str | None:
 def starting_for(pod: dict) -> tuple[str, float] | None:
     """(container, seconds) for a pod that has a node but whose containers haven't been created yet; None for others.
 
-    An init container that runs is doing its work, however long that takes; the time counts from when the last one ended."""
+    While an init container runs, the pod isn't waiting (see unfinished_init); the time counts from when the last one ended."""
     status = pod.get("status") or {}
     scheduled = _condition(pod, "PodScheduled")
     if status.get("phase") != "Pending" or scheduled.get("status") != "True":
         return None
-    # One with restartPolicy Always is a sidecar: it keeps running next to the app.
-    sidecars = {c.get("name") for c in (pod.get("spec") or {}).get("initContainers") or [] if c.get("restartPolicy") == "Always"}
+    sidecars = _sidecars(pod)
     inits = [cs.get("state") or {} for cs in status.get("initContainerStatuses") or [] if cs.get("name") not in sidecars]
     if any(state.get("running") for state in inits):
         return None
@@ -794,6 +812,26 @@ def starting_for(pod: dict) -> tuple[str, float] | None:
     ages += [_age((state.get("terminated") or {}).get("finishedAt")) for state in inits if state.get("terminated")]
     known = [age for age in ages if age is not None]
     return (str(waiting.get("name") or "app"), min(known)) if waiting and known else None
+
+
+def init_after_seconds() -> int:
+    """INIT_AFTER_SECONDS from the environment (raise it where init containers do long work), else the 15 minute default."""
+    return _whole_number_from_env("INIT_AFTER_SECONDS", INIT_AFTER_SECONDS, 60, 7 * 24 * 3600)
+
+
+def unfinished_init(pod: dict) -> str | None:
+    """The init container that still runs after init_after_seconds(), so the app can't start; None when there is none.
+
+    Not for a job's pod: a job does its work once, and may well do a long part of it in an init container."""
+    status = pod.get("status") or {}
+    if status.get("phase") != "Pending" or _of_a_job(pod.get("metadata") or {}):
+        return None
+    sidecars = _sidecars(pod)
+    for cs in status.get("initContainerStatuses") or []:
+        running_for = _age(((cs.get("state") or {}).get("running") or {}).get("startedAt"))
+        if str(cs.get("name")) not in sidecars and running_for is not None and running_for >= init_after_seconds():
+            return str(cs.get("name"))
+    return None
 
 
 def starting_failure(events: list[str]) -> tuple[str, str] | None:
@@ -1881,7 +1919,7 @@ def collect_cluster_telemetry(cluster_name: str):
         all_containers = status.get("containerStatuses", []) + status.get("initContainerStatuses", [])
         container_images = {
             c.get("name", "app"): (c.get("image") or "").strip()
-            for c in containers
+            for c in (spec.get("initContainers") or []) + containers
             if isinstance(c, dict)
         }
         primary_image = (containers[0].get("image") or "").strip() if containers and isinstance(containers[0], dict) else ""
@@ -1938,8 +1976,8 @@ def collect_cluster_telemetry(cluster_name: str):
                 **({"requests": too_high} if too_high else {}),
             })
 
-        # A pod being deleted is stopped on purpose: its containers may exit with an error, or be killed (137, which would
-        # read as out of memory) when they don't stop in time. That is no failure, and no new one of a pod that crashed.
+        # A pod being deleted is stopped on purpose: its containers may exit with an error, or be killed (137) when they don't
+        # stop in time. That is no failure, and no new one of a pod that crashed.
         for cs in [] if metadata.get("deletionTimestamp") else all_containers:
             if (ns, pod_name) in seen_pods:
                 continue
@@ -1955,7 +1993,7 @@ def collect_cluster_telemetry(cluster_name: str):
                 if reason in ["CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "OOMKilled", "CreateContainerConfigError", "InvalidImageName", "CreateContainerError", "RunContainerError", "ErrImageNeverPull"]:
                     seen_pods.add((ns, pod_name))
                     log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
-                    events = fetch_pod_events(pod_name, ns, limit=3)
+                    events = crash_events(pod_name, ns, cs)
                     issues.append({
                         "pod_name": pod_name,
                         "namespace": ns,
@@ -1977,10 +2015,11 @@ def collect_cluster_telemetry(cluster_name: str):
             terminated = state.get("terminated")
             if terminated and terminated.get("exitCode", 0) != 0 and (ns, pod_name) not in seen_pods:
                 exit_code = terminated.get("exitCode")
-                reason = "OOMKilled" if exit_code == 137 else (terminated.get("reason") or "TerminatedError")
+                # Exit code 137 only says that it was killed; whether for its memory is what the reason says.
+                reason = terminated.get("reason") or "TerminatedError"
                 seen_pods.add((ns, pod_name))
                 log_tail = fetch_pod_logs(pod_name, ns, c_name, lines=35)
-                events = fetch_pod_events(pod_name, ns, limit=3)
+                events = crash_events(pod_name, ns, cs)
                 issues.append({
                     "pod_name": pod_name,
                     "namespace": ns,
@@ -2005,10 +2044,11 @@ def collect_cluster_telemetry(cluster_name: str):
                 seen_pods.add((ns, pod_name))
                 issues.append(unsteady)
 
-        starting = unready = None
+        starting = unready = init = None
         if (ns, pod_name) not in seen_pods and not metadata.get("deletionTimestamp") and spec.get("nodeName") not in lost_nodes:
             starting = starting_for(p)
             unready = unready_container(p)
+            init = unfinished_init(p)
         found = None
         if starting and starting[1] >= STUCK_STARTING_SECONDS:
             events = []
@@ -2037,6 +2077,19 @@ def collect_cluster_telemetry(cluster_name: str):
                 "last_reason": "NotReady",
                 "log_tail": log_tail or None,
                 "recent_events": events or None,
+            }
+        elif init:
+            log_tail = ""
+            if unready_details < MAX_UNREADY_DETAILS:
+                unready_details += 1
+                log_tail = fetch_pod_logs(pod_name, ns, init, lines=35, previous=False)
+            minutes = init_after_seconds() // 60
+            found = {
+                "status": "InitNotFinished",
+                "container_name": init,
+                "message": f"Init container {init} still runs after {minutes} minute{'s' if minutes != 1 else ''}, and the app starts only once it has finished.",
+                "last_reason": "InitNotFinished",
+                "log_tail": log_tail or None,
             }
         if found:
             seen_pods.add((ns, pod_name))

@@ -10,6 +10,7 @@ const WORDS: Record<string, string> = {
   CreateContainerError: 'Can’t start',
   RunContainerError: 'Can’t start',
   ContainerCreating: 'Takes too long to start',
+  InitNotFinished: 'Can’t start: a step before it isn’t finished',
   FailedMount: 'Can’t start: a volume isn’t there',
   FailedAttachVolume: 'Can’t start: a volume isn’t there',
   FailedCreatePodSandBox: 'Can’t start: its network isn’t ready',

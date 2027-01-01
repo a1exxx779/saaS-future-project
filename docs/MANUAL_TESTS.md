@@ -43,6 +43,8 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [F11](#f11-a-volume-that-is-almost-full) A volume that is almost full | real cluster | not yet |
 | [F12](#f12-a-pod-that-is-stuck-deleting) A pod that is stuck deleting | partly | not yet |
 | [F13](#f13-problems-without-an-automatic-fix) Problems without an automatic fix | real cluster | not yet |
+| [F14](#f14-an-app-that-was-killed-but-not-for-its-memory) An app that was killed, but not for its memory | real cluster | not yet |
+| [F15](#f15-a-startup-step-that-never-finishes) A startup step that never finishes | real cluster | not yet |
 | **Decisions and rules** | | |
 | [D1](#d1-approve-after-a-dry-run) Approve after a dry run | real cluster | partly, December 2026 |
 | [D2](#d2-reject) Reject | partly | December 2026 |
@@ -137,6 +139,7 @@ Every test below works either way. "Approve the fix" means: open **Approvals**, 
 | A crash, or an app out of memory | the next report |
 | A pod that can't start | 2 minutes, or 15 when Kubernetes gives no reason |
 | A new pod that isn't ready | 5 minutes |
+| An init container that doesn't finish | 15 minutes |
 | A crash incident closes by itself | after the pod ran 5 minutes without a crash |
 | ZELQORA watches an app after a fix | 15 minutes |
 | A fix nobody decides on expires | after 24 hours |
@@ -650,6 +653,59 @@ kubectl -n shop create deployment newapp --image=nginx:does-not-exist
 None of them has a button that runs a fix.
 
 **Clean up:** `kubectl -n shop delete pod/lonely deployment/private deployment/newapp`
+
+### F14. An app that was killed, but not for its memory
+
+Needs agent 1.25.0 or newer ([C5](#c5-update-the-agent)). Older ones called this out of memory.
+
+**Do**
+
+```bash
+kubectl -n shop create deployment killed --image=busybox -- sh -c 'sleep 5; exit 137'
+```
+
+**You should see**
+
+- Within a minute, an incident for `killed`. It doesn't say that the app ran out of memory.
+- What's wrong: it was killed (exit code 137), but Kubernetes doesn't say that it ran out of memory.
+- No button that raises the memory limit.
+
+**Clean up:** `kubectl -n shop delete deployment killed`
+
+### F15. A startup step that never finishes
+
+Needs agent 1.25.0 or newer ([C5](#c5-update-the-agent)). The app has an init container that waits for a database that doesn't exist.
+
+**Do**
+
+```bash
+kubectl -n shop apply -f - <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: waits}
+spec:
+  selector: {matchLabels: {app: waits}}
+  template:
+    metadata: {labels: {app: waits}}
+    spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox
+          command: ["sh", "-c", "while true; do echo 'waiting for orders-db'; sleep 5; done"]
+      containers:
+        - {name: app, image: nginx:alpine}
+EOF
+```
+
+**You should see**
+
+- Nothing for 15 minutes. That is on purpose: some init containers do long work, such as moving data.
+- Then an incident that names `wait-for-db`, with its log: `waiting for orders-db`.
+- No automatic fix. ZELQORA says to look for what it waits for.
+
+To wait only one minute, stop the agent, run `export INIT_AFTER_SECONDS=60` in its terminal, and start it again there.
+
+**Clean up:** `kubectl -n shop delete deployment waits`. The incident closes by itself.
 
 ---
 
