@@ -1071,6 +1071,15 @@ async def call_copilot_chat(
                 "When one is, Kubernetes is already restarting it after every crash, so another restart rarely helps. "
                 "The previous container's log shows why it exits: `kubectl logs <pod> -n <namespace> --previous`."
             )
+    # Whether what is known is current
+    elif fleet_ctx.get("clusters") and any(k in last_user_msg for k in ["reporting", "offline", "silent", "last report"]):
+        known = sorted(fleet_ctx["clusters"], key=lambda c: not c["no_data_now"])
+        # A demo cluster has no agent, and a new one may not have reported yet.
+        missing = sum(1 for c in known if c["no_data_now"] or not (c["is_demo"] or c["reported_at"]))
+        title = f"Not reporting: {missing} of {len(known)} {'cluster' if len(known) == 1 else 'clusters'}." if missing else "Every cluster is reporting."
+        reply = f"**{title}**\n\n" + "\n".join(f"- **{c['name']}:** {last_report(c)}" for c in known[:20])
+        if len(known) > 20:
+            reply += f"\n- {len(known) - 20} more: see the Clusters page."
     # TOPIC 3: Fleet Status / Health
     elif any(k in last_user_msg for k in ["how many", "status", "health", "failing", "summary", "fleet", "cluster"]):
         silent = "".join(f"- **{c['name']}:** {last_report(c)}\n" for c in fleet_ctx.get("clusters") or [] if c["no_data_now"])

@@ -75,6 +75,7 @@ def test_it_is_told_the_cause_and_the_planned_fix():
 def test_a_fix_the_chat_cannot_send_is_said_to_be_on_the_incidents_page():
     facts = _facts(_cluster(issues=[JOB]))
     assert "from the incident's page, not from this chat" in facts and "It always waits for a person's approval." in facts
+    assert "Command:" not in facts, "a copied command would go past ZELQORA's checks"
     refused = _crash(status="ImagePullBackOff", message="unauthorized: authentication required", log_tail=None)
     facts = _facts(_cluster(issues=[refused]))
     assert "No safe automatic fix. To do by hand: Add or fix the image pull secret" in facts and "can send" not in facts
@@ -92,7 +93,7 @@ def test_it_is_told_how_old_what_is_known_is():
     demo = _cluster("demo", status="Healthy", is_demo=True)
     facts = _facts(_cluster(), silent, never, demo)
     assert facts.index("- edge: Offline") < facts.index("- prod: Critical"), "the silent one first"
-    assert "gets no data from it now. What is known is from 3 days ago" in facts
+    assert "gets no data from it now. What is known is from 3 days ago" in facts and facts.count("kubectl get pods -n zelqora-system") == 1
     assert "- prod: Critical, 12 pods. Last report 2 min ago." in facts
     assert "hasn't reported yet" in facts and "its data is made up" in facts
     assert "can't run while the cluster sends no data" in facts
@@ -224,11 +225,21 @@ def test_a_question_reaches_the_model_with_the_reported_cause(org, model):
 
 def test_the_built_in_answer_says_when_a_cluster_is_silent(org):
     org.add("edge", {"issues": [_crash("api")], "deployments": []}, ago=timedelta(days=2))
-    answer = _ask("Is every cluster reporting?")
+    answer = _ask("How many pods are failing?")
     assert "**Not reporting now:**" in answer and "- **edge:** ZELQORA gets no data from it now. What is known is from 2 days ago" in answer
     assert "may be out of date" in _ask("Why is api crashing?")
     org.add("prod", {"issues": [], "deployments": []})
     assert _ask("status").count("gets no data") == 1
+
+
+def test_the_built_in_copilot_says_whether_every_cluster_reports(org):
+    question = "Is every cluster reporting?"
+    org.add("prod", {"issues": [_crash()], "deployments": []})
+    answer = _ask(question)
+    assert answer.startswith("**Every cluster is reporting.**") and "- **prod:** Last report less than a minute ago." in answer
+    org.add("edge", {"issues": [], "deployments": []}, ago=timedelta(days=2))
+    answer = _ask(question)
+    assert answer.startswith("**Not reporting: 1 of 2 clusters.**") and answer.index("**edge:**") < answer.index("**prod:**")
 
 
 # --- The scoring ---------------------------------------------------------------------------------------------------
