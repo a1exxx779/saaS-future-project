@@ -105,6 +105,25 @@ describe('a cluster’s rules', () => {
     expect(form().getByText('Connect a cluster to set its rules.')).toBeInTheDocument();
   });
 
+  it('open where something has to change, also right after that part was closed', async () => {
+    show();
+    const summary = await screen.findByText(/^Limits/);
+    const limits = summary.closest('details');
+    fireEvent.click(summary);
+    await new Promise((resolve) => { setTimeout(resolve, 20); }); // the browser has reported that it opened
+    expect(limits.open).toBe(true);
+    fireEvent.change(form().getByLabelText('Namespaces'), { target: { value: '' } });
+    fireEvent.click(summary);
+    expect(limits.open).toBe(false);
+    fireEvent.click(form().getByRole('button', { name: 'Save the rules' })); // before it has reported the closing
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(form().getByRole('alert')).toHaveTextContent('Name at least one namespace');
+    expect(limits.open).toBe(true);
+    fireEvent.click(summary);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(limits.open).toBe(false); // and it can be closed again
+  });
+
   it('say in a few words what is allowed, and open where something has to change', async () => {
     show();
     const fold = (text) => screen.getByText(text).closest('details');
