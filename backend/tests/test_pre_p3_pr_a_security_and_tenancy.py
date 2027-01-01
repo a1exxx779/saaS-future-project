@@ -320,10 +320,10 @@ def test_c5b_gitops_drift_blocks_viewer_repo_override_token_leak_and_git_redirec
         db.close()
 
 
-def test_h2_multi_tenant_webhook_ai_policy_memory_and_suspended_ws_isolation():
+def test_h2_multi_tenant_webhook_ai_policy_memory_and_suspended_stream_isolation():
     org_a = f"org-a-{uuid.uuid4().hex[:6]}"
     org_b = f"org-b-{uuid.uuid4().hex[:6]}"
-    _, admin_b_tok = _seed_user(org_b, role="admin")
+    admin_b, admin_b_tok = _seed_user(org_b, role="admin")
     susp_user, susp_tok = _seed_user(org_a, role="admin", is_active=False)
     susp_stream = create_stream_token({"sub": susp_user.id, "email": susp_user.email, "org_id": org_a, "role": "admin"})
 
@@ -357,11 +357,11 @@ def test_h2_multi_tenant_webhook_ai_policy_memory_and_suspended_ws_isolation():
             assert res_wh.status_code == 404
             assert db.query(IncidentDB).filter(IncidentDB.cluster_id == cls_a).count() == 0
 
-            # 2. Suspended admin blocked on /metrics and /api/v1/terminal/ws, and /copilot/chat blocks system role
+            # 2. Suspended admin blocked on /metrics and the live event stream, and /copilot/chat blocks system role
             assert client.get("/metrics", headers={"Authorization": f"Bearer {susp_tok}"}).status_code == 403
-            with client.websocket_connect(f"/api/v1/terminal/ws?token={susp_stream}") as ws:
-                msg = ws.receive_text()
-                assert "Access Denied" in msg
+            works = create_stream_token({"sub": admin_b.id, "email": admin_b.email, "org_id": org_b, "role": "admin"})
+            opened = [client.get("/api/v1/stream/events", params={"max_events": 1, "token": t}).status_code for t in (works, susp_stream)]
+            assert opened == [200, 401]
 
             chat_bad = client.post(
                 "/api/v1/copilot/chat",

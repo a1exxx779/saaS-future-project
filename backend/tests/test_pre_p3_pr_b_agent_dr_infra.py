@@ -237,8 +237,9 @@ def test_h9_h10_backend_dockerfile_git_and_nginx_proxy_hardening():
 
     nginx = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
     assert "client_max_body_size 6m;" in nginx
-    assert "map $http_upgrade $connection_upgrade" in nginx
-    assert 'proxy_set_header Connection "upgrade";' not in nginx
+    # Plain requests never ask for an upgrade: nothing uses a WebSocket since the terminal was removed.
+    assert 'proxy_set_header Connection "";' in nginx
+    assert "$http_upgrade" not in nginx and 'proxy_set_header Connection "upgrade";' not in nginx
     assert "location = /agent.py" in nginx
 
 

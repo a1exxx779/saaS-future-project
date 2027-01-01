@@ -23,7 +23,7 @@ from starlette.requests import Request
 
 from app import single_service
 from app.core.client_ip import client_ip
-from app.core.website import SECURITY_HEADERS, content_security_policy, serve_website
+from app.core.website import SECURITY_HEADERS, serve_website
 from app.db.models import Base, OrganizationDB, UserDB
 
 REPO = Path(__file__).resolve().parents[2]
@@ -110,13 +110,15 @@ def test_the_headers_are_the_ones_nginx_sends(site):
     assert SECURITY_HEADERS == wanted
     for path in ("/", "/assets/index-abc123.js", "/api/v1/things", "/api/v1/nothing"):
         answer = site.get(path, headers={"Host": "zelqora.example:8443"})
-        assert answer.headers["content-security-policy"] == policy.replace("$host", "zelqora.example")
+        assert answer.headers["content-security-policy"] == policy
         assert {name: answer.headers[name] for name in wanted} == wanted
 
 
 @pytest.mark.parametrize("host", ["", "a b", "x; script-src *", "evil.example wss://other.example", "[::1]:8000"])
-def test_the_host_header_cannot_write_into_the_policy(host):
-    assert "connect-src 'self'; img-src" in content_security_policy(host)
+def test_the_host_header_cannot_write_into_the_policy(site, host):
+    policy = site.get("/").headers["content-security-policy"]
+    assert "connect-src 'self'; img-src" in policy
+    assert site.get("/", headers={"Host": host}).headers["content-security-policy"] == policy
 
 
 # --- the start command --------------------------------------------------------------------------------------------

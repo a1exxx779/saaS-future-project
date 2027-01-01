@@ -25,7 +25,6 @@ import { useToast } from './hooks/useToast';
 import { useUrlRouter } from './hooks/useUrlRouter';
 import { isSearchable, pagePath, pageTitle } from './navigation';
 import { clusterState } from './utils/clusterState';
-import { hasRole } from './utils/roles';
 import { soundFx } from './utils/audioFx';
 import type { CopilotView } from './utils/copilotView';
 import type { TabId } from './types/api';
@@ -91,7 +90,6 @@ export default function App() {
   const { toast, triggerToast } = useToast();
   const session = useSession(triggerToast);
   const { user } = session;
-  const admin = hasRole(user, 'admin');
   const signedIn = Boolean(session.token);
   const [doorsShown, setDoorsShown] = useState(!signedIn);
   if (!signedIn && !doorsShown) {
@@ -152,7 +150,6 @@ export default function App() {
 
   useShortcuts({
     active: inside,
-    admin,
     dialogs,
     goTo: (page) => {
       soundFx.playClick();
@@ -294,7 +291,6 @@ export default function App() {
           navOpen={nav.open}
           onOpenNav={nav.openNav}
           onOpenSecurityModal={() => dialogs.open('security')}
-          onOpenTerminalModal={() => dialogs.open('terminal')}
           onOpenAuthModal={() => dialogs.open('auth')}
           copilotOpen={copilotView === 'open'}
           onToggleCopilot={() => setCopilotView((view) => (view === 'open' ? 'closed' : 'open'))}

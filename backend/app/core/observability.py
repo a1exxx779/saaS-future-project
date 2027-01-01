@@ -205,9 +205,9 @@ class MetricsRegistry:
 metrics_registry = MetricsRegistry()
 
 
-# Routes left out of tracing: probes and scrapes (one span every few seconds, no value), and the event stream and
-# terminal, which stay open for minutes. Matched as regular expressions against the URL.
-TRACING_EXCLUDED_URLS = r"/healthz$,/readyz$,/metrics$,/api/v1/stream/events,/api/v1/terminal/ws"
+# Routes left out of tracing: probes and scrapes (one span every few seconds, no value), and the event stream, which
+# stays open for minutes. Matched as regular expressions against the URL.
+TRACING_EXCLUDED_URLS = r"/healthz$,/readyz$,/metrics$,/api/v1/stream/events"
 
 _tracer_provider: Any = None
 
@@ -234,8 +234,8 @@ def current_trace_ids() -> tuple[str, str] | None:
 
 
 def _keep_path_only(span: Any, scope: dict[str, Any]) -> None:
-    """A request span records the path, not the query string: the event stream and the terminal take a token there,
-    and sign-in callbacks a code. Runs after the instrumentation sets its attributes, and overwrites them."""
+    """A request span records the path, not the query string: the event stream takes a token there, and
+    sign-in callbacks a code. Runs after the instrumentation sets its attributes, and overwrites them."""
     if span is None or not span.is_recording():
         return
     attributes = getattr(span, "attributes", None) or {}

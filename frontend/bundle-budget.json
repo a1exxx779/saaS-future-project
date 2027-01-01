@@ -1,5 +1,5 @@
 {
   "entryMaxKb": 160,
   "eagerGzipMaxKb": 110,
-  "lazyChunkMaxKb": 360
+  "lazyChunkMaxKb": 80
 }

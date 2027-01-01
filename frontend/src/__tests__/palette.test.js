@@ -2,21 +2,14 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
-import { paletteColor, paletteLight, paletteRgba } from '../utils/palette';
+import { paletteLight } from '../utils/palette';
 
 const root = document.documentElement;
 
-describe('palette colours for canvas and the terminal (v4 item 16, part A)', () => {
+describe('palette colours for canvas (v4 item 16, part A)', () => {
   afterEach(() => {
-    root.style.removeProperty('--rgb-emerald-500');
     root.style.removeProperty('--rgb-red-500');
     root.style.removeProperty('--rgb-amber-500');
-  });
-
-  it('reads the colour from its --rgb- token', () => {
-    root.style.setProperty('--rgb-emerald-500', '16, 185, 129');
-    expect(paletteColor('emerald-500')).toBe('rgb(16, 185, 129)');
-    expect(paletteRgba('emerald-500', 0.4)).toBe('rgba(16, 185, 129, 0.4)');
   });
 
   it('is light from 0 to 1 for the 3D view, and none without the token', () => {
@@ -27,10 +20,10 @@ describe('palette colours for canvas and the terminal (v4 item 16, part A)', () 
     expect(b).toBeCloseTo(0.22, 2);
   });
 
-  it('is transparent until the tokens are loaded, then reads them', () => {
-    expect(paletteColor('red-500')).toBe('transparent');
-    root.style.setProperty('--rgb-red-500', '239, 68, 68');
-    expect(paletteColor('red-500')).toBe('rgb(239, 68, 68)');
+  it('is black until the tokens are loaded, then reads them', () => {
+    expect(paletteLight('red-500')).toEqual([0, 0, 0]);
+    root.style.setProperty('--rgb-red-500', '255, 0, 0');
+    expect(paletteLight('red-500')).toEqual([1, 0, 0]);
   });
 
   it('every palette colour in tokens.css has matching --color- and --rgb- values', () => {

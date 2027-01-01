@@ -133,7 +133,7 @@ def test_v3_3_webhook_rejects_global_env_secret_without_tenant_config(monkeypatc
         assert res.status_code == 401
 
 
-def test_v3_9_request_id_sanitization_version_and_terminal_banner(admin_stream_token):
+def test_v3_9_request_id_sanitization_and_version():
     assert sanitize_request_id("req-valid_123:abc.45") == "req-valid_123:abc.45"
     # Newlines / control characters / overlong strings are rejected and replaced with a 32-char UUID hex
     injected = sanitize_request_id("bad\nINFO [spoofed] fake log line")
@@ -148,11 +148,6 @@ def test_v3_9_request_id_sanitization_version_and_terminal_banner(admin_stream_t
         assert APP_VERSION != "1.0.0"
         echoed = root_res.headers.get("X-Request-ID", "")
         assert echoed != "bad\r\nheader" and len(echoed) == 32
-
-        with client.websocket_connect(f"/api/v1/terminal/ws?token={admin_stream_token}") as ws:
-            first = ws.receive_json()
-            assert "Read-only. Answers come from each" in first["data"] and "last report" in first["data"]
-            assert "Live Character-by-Character PTY Keystroke Streaming Active" not in first["data"]
 
 
 def test_v3_10_discover_remote_branches_host_validation_and_no_token_in_argv(monkeypatch):

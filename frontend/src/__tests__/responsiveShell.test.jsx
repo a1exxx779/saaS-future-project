@@ -34,7 +34,6 @@ function mockWindowWidth(initial) {
 const headerProps = (overrides = {}) => ({
   user: { email: 'oncall@example.com', full_name: 'Ana Pop', role: 'admin' },
   onOpenSecurityModal: vi.fn(),
-  onOpenTerminalModal: vi.fn(),
   onOpenAuthModal: vi.fn(),
   onLogout: vi.fn(),
   onSearchChange: vi.fn(),
@@ -234,22 +233,22 @@ describe('Header', () => {
     const props = headerProps();
     const { container } = render(<Header {...props} viewport={viewport} />);
     expect(container.querySelector('header')).toHaveClass(`header-${viewport}`);
-    expect(screen.queryByRole('button', { name: /terminal|security|sign out/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /security|sign out/i })).toBeNull();
     const account = openAccount();
     expect(account).toHaveAccessibleName('Ana Pop: account and tools');
     expect(account).toHaveTextContent('Ana Pop');
     expect(account).toHaveAttribute('aria-expanded', 'true');
-    expect(items()).toEqual(['Terminal', 'Security checks', expect.stringMatching(/^Turn sounds o/), 'Sign out']);
+    expect(items()).toEqual(['Security checks', expect.stringMatching(/^Turn sounds o/), 'Sign out']);
 
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
-    expect(props.onOpenTerminalModal).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Security checks' }));
+    expect(props.onOpenSecurityModal).toHaveBeenCalledOnce();
     expect(screen.queryByRole('menu')).toBeNull();
     openAccount();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(props.onLogout).toHaveBeenCalledOnce();
   });
 
-  it.each(['operator', 'viewer'])('leaves out the terminal, which the server refuses to an %s', (role) => {
+  it.each(['admin', 'operator', 'viewer'])('has the same tools for an %s', (role) => {
     render(<Header {...headerProps({ user: { email: 'a@example.com', role } })} />);
     expect(openAccount()).toHaveAccessibleName('a@example.com: account and tools');
     expect(items()).toEqual(['Security checks', expect.stringMatching(/^Turn sounds o/), 'Sign out']);
@@ -259,15 +258,15 @@ describe('Header', () => {
     const props = headerProps();
     render(<Header {...props} />);
     const account = openAccount();
-    const [terminal, security, , signOut] = screen.getAllByRole('menuitem');
-    expect(terminal).toHaveFocus();
-    fireEvent.keyDown(terminal, { key: 'ArrowDown' });
+    const [security, sounds, signOut] = screen.getAllByRole('menuitem');
     expect(security).toHaveFocus();
-    fireEvent.keyDown(security, { key: 'End' });
+    fireEvent.keyDown(security, { key: 'ArrowDown' });
+    expect(sounds).toHaveFocus();
+    fireEvent.keyDown(sounds, { key: 'End' });
     expect(signOut).toHaveFocus();
     fireEvent.keyDown(signOut, { key: 'ArrowDown' });
-    expect(terminal).toHaveFocus();
-    fireEvent.keyDown(terminal, { key: 'ArrowUp' });
+    expect(security).toHaveFocus();
+    fireEvent.keyDown(security, { key: 'ArrowUp' });
     expect(signOut).toHaveFocus();
     fireEvent.click(security);
     expect(props.onOpenSecurityModal).toHaveBeenCalled();

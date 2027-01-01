@@ -23,7 +23,6 @@ from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
 import app.agent.push_agent as agent
-from app.api.terminal_routes import execute_sre_command
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB
 from app.main import app
@@ -671,9 +670,6 @@ def test_from_the_report_to_the_incident_and_back(scan):
             cluster = db.get(ClusterDB, cid)
             audited = {f["resource"] for f in run_cluster_security_audit([cluster])["findings"]}
             assert audited == {"pod/db-0"}  # its own settings, not the job or the volume
-            for command in ("kubectl get pods", "kubectl get all -A", "kubectl top pods"):
-                out = execute_sre_command(command, db, cluster_id=cid, org_id=cluster.org_id)[0]
-                assert "migrate" not in out and "data-db-0" not in out, command
 
         scan(database(), claims=[claim(size="15Gi")], stats=figures(62, size=15 * GIB), after=61)
         push()

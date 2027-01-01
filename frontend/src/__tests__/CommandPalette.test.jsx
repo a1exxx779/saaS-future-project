@@ -119,7 +119,7 @@ describe('CommandPalette', () => {
   });
 
   it.each([
-    ['Admin', ['Connect a cluster', 'Ask the copilot', 'Open the terminal', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
+    ['Admin', ['Connect a cluster', 'Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
     ['operator', ['Connect a cluster', 'Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
     ['viewer', ['Ask the copilot', 'Show the security checks', 'Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign out']],
     [null, ['Open the setup guide', 'Show the product tour', 'Show the keyboard shortcuts', 'Sign in']],
@@ -131,8 +131,8 @@ describe('CommandPalette', () => {
 
   it('starts an action', () => {
     const { onOpenDialog, onOpenCopilot } = show();
-    fireEvent.click(screen.getByRole('option', { name: 'Open the terminal' }));
-    expect(onOpenDialog).toHaveBeenCalledWith('terminal');
+    fireEvent.click(screen.getByRole('option', { name: 'Show the security checks' }));
+    expect(onOpenDialog).toHaveBeenCalledWith('security');
     fireEvent.click(screen.getByRole('option', { name: 'Ask the copilot' }));
     expect(onOpenCopilot).toHaveBeenCalled();
   });

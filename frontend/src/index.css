@@ -1705,23 +1705,6 @@ select optgroup {
   outline-offset: -2px;
 }
 
-/* Terminal: the ready-made commands wrap, so none is hidden behind a sideways scroll */
-.zq-shell-commands {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: rgba(var(--rgb-ink-750), 0.6);
-}
-
-.zq-shell-commands > span {
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
 /* The copilot: its window (the button is in the header, .header-copilot-btn), and the conversation both it and an
    incident's page show */
 .copilot-window {

@@ -3,14 +3,12 @@ import uuid
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from app.core.security import (
     ALGORITHM,
     SECRET_KEY,
     create_access_token,
     create_refresh_token,
-    create_stream_token,
     get_password_hash,
 )
 from app.db.database import SessionLocal
@@ -91,28 +89,6 @@ def test_stream_token_endpoint_and_sse_scope():
         # Scoped stream token in ?token= must succeed on SSE
         sse_ok = client.get(f"/api/v1/stream/events?max_events=1&token={stream_token}")
         assert sse_ok.status_code == 200
-
-
-def test_websocket_rejects_access_token_query_param_and_accepts_stream_token():
-    user_id, email = _create_test_user(role="admin")
-    access_token = create_access_token({"sub": user_id, "email": email, "role": "admin"})
-    stream_token = create_stream_token({"sub": user_id, "email": email, "role": "admin"})
-
-    with TestClient(app) as client:
-        # Access token in query param must be rejected with 1008
-        rejected = False
-        try:
-            with client.websocket_connect(f"/api/v1/terminal/ws?token={access_token}") as ws:
-                msg = ws.receive_text()
-                assert "Access Denied" in msg
-                ws.receive_text()
-        except WebSocketDisconnect as exc:
-            rejected = exc.code == 1008
-        assert rejected
-
-        # Short-lived stream token in query param must connect
-        with client.websocket_connect(f"/api/v1/terminal/ws?token={stream_token}") as ws:
-            ws.send_text("help\r")
 
 
 def test_refresh_token_rotation_and_reuse_rejection():

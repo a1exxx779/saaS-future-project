@@ -2,7 +2,7 @@
 
 Usage comes from metrics-server. Without it, the agent (before 1.5.0) and the kubeconfig collector used to report a
 fixed share of each pod's requests, and gave pods without requests 0.15 cores and 128 MiB. Those numbers fed the
-CPU/memory history, the terminal summary and the cost report's right-sizing advice.
+CPU/memory history and the cost report's right-sizing advice.
 
 Now a namespace's usage is None when nothing measured it, and requests are what the pods request (a pod without one
 is counted in `pods_without_requests`). Pushes from older agents are checked for their estimate, which has an exact

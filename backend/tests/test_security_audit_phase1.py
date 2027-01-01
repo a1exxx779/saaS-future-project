@@ -49,7 +49,7 @@ def test_deny_by_default_unauthenticated_endpoints():
             ("GET", "/api/v1/cost-radar"),
             ("GET", "/api/v1/incidents"),
             ("GET", "/api/v1/reports/fleet-summary"),
-            ("POST", "/api/v1/terminal/exec"),
+            ("POST", "/api/v1/copilot/chat"),
             ("GET", "/api/v1/settings/ai-config"),
             ("POST", "/api/v1/settings/ai-config"),
             ("GET", "/api/v1/stream/events"),
@@ -85,43 +85,6 @@ def test_public_endpoints_accessible_without_token():
     finally:
         from app.db.models import UserDB
         app.dependency_overrides[require_current_user] = lambda: UserDB(org_id="org-default", id="usr-test", email="test@zelqora.io")
-
-
-def test_terminal_host_rce_commands_blocked():
-    """Verifies that arbitrary system binaries (python, curl, docker, git) are rejected with code 127."""
-    rce_commands = [
-        "python -c 'print(1)'",
-        "curl -I https://attacker.com",
-        "docker ps",
-        "git status",
-        "helm list",
-        "rm -rf /",
-        "cat /etc/passwd",
-    ]
-
-    for cmd in rce_commands:
-        res = client.post("/api/v1/terminal/exec", json={"command": cmd})
-        assert res.status_code == 200
-        data = res.json()
-        assert data["exit_code"] in (1, 127), f"Expected non-zero exit code for prohibited command '{cmd}'"
-        assert data["is_safe"] is False or "prohibited" in data["stderr"] or "ACCESS DENIED" in data["stderr"]
-
-
-def test_terminal_destructive_kubectl_blocked():
-    """Verifies that destructive kubectl commands (delete, apply, exec, patch) are blocked in terminal."""
-    destructive_cmds = [
-        "kubectl delete pod my-pod -n default",
-        "kubectl apply -f evil.yaml",
-        "kubectl exec -it my-pod -- /bin/sh",
-        "kubectl patch deployment my-deploy -p '{}'",
-    ]
-
-    for cmd in destructive_cmds:
-        res = client.post("/api/v1/terminal/exec", json={"command": cmd})
-        assert res.status_code == 200
-        data = res.json()
-        assert data["exit_code"] == 1
-        assert "Security Guard: Destructive command" in data["stderr"]
 
 
 def test_k8s_name_validator_blocks_argument_injection():
@@ -291,15 +254,3 @@ def test_report_routes_removes_fabricated_compliance_claims():
     assert "CIS Benchmark" not in body
     assert "OpenShift" not in body
     assert "Built-in pod security checks score" in body
-
-
-def test_terminal_websocket_no_httpbearer_crash():
-    """Verifies WebSocket /terminal/ws connects without HTTPBearer TypeError when auth override is absent."""
-    saved_overrides = dict(app.dependency_overrides)
-    app.dependency_overrides.clear()
-    try:
-        with client.websocket_connect("/api/v1/terminal/ws?token=invalid") as ws:
-            msg = ws.receive_text()
-            assert "ZELQORA" in msg or "Access Denied" in msg
-    finally:
-        app.dependency_overrides.update(saved_overrides)

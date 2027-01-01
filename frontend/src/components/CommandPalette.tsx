@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { BookOpen, Bot, HelpCircle, Keyboard, LogIn, LogOut, Plus, Search, Server, Shield, Terminal, X } from 'lucide-react';
+import { BookOpen, Bot, HelpCircle, Keyboard, LogIn, LogOut, Plus, Search, Server, Shield, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Modal from './Modal';
 import { isOffered, NAV_MENU } from '../navigation';
@@ -90,7 +90,6 @@ export default function CommandPalette({
       ...(hasRole(user, 'operator')
         ? [{ id: 'connect', label: 'Connect a cluster', keywords: 'add new agent install', icon: Plus, run: () => onOpenDialog('addCluster') }] : []),
       ...(user ? [{ id: 'copilot', label: 'Ask the copilot', keywords: 'ai chat question', icon: Bot, run: onOpenCopilot }] : []),
-      ...(hasRole(user, 'admin') ? [{ id: 'terminal', label: 'Open the terminal', keywords: 'kubectl console shell command', icon: Terminal, run: () => onOpenDialog('terminal') }] : []),
       ...(user ? [{ id: 'security', label: 'Show the security checks', keywords: 'trivy vulnerabilities score audit', icon: Shield, run: () => onOpenDialog('security') }] : []),
       { id: 'docs', label: 'Open the setup guide', keywords: 'docs help helm install manual', icon: BookOpen, run: () => onOpenDialog('docs') },
       { id: 'tour', label: 'Show the product tour', keywords: 'welcome introduction help', icon: HelpCircle, run: () => onOpenDialog('tour') },

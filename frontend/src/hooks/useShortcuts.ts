@@ -11,19 +11,18 @@ const GO_MS = 1500;
 export interface ShortcutsOptions {
   /** False on the sign-in screen: nothing listens. */
   active: boolean;
-  admin: boolean;
   dialogs: Dialogs;
   goTo: (page: TabId) => void;
 }
 
 /**
- * The app's keys. Ctrl/⌘+K opens or closes the command palette, Ctrl/⌘+B an admin's terminal. Without Ctrl: ? shows
- * all keys, J and K move through a list, G and a letter go to a page (navigation.ts). None acts over another open
- * dialog, whose focus trap keeps the keys, and the ones without Ctrl never while somebody types.
+ * The app's keys. Ctrl/⌘+K opens or closes the command palette. Without Ctrl: ? shows all keys, J and K move through
+ * a list, G and a letter go to a page (navigation.ts). None acts over another open dialog, whose focus trap keeps the
+ * keys, and the ones without Ctrl never while somebody types.
  */
-export function useShortcuts({ active, admin, dialogs, goTo }: ShortcutsOptions): void {
-  const latest = useRef({ admin, dialogs, goTo });
-  useEffect(() => { latest.current = { admin, dialogs, goTo }; });
+export function useShortcuts({ active, dialogs, goTo }: ShortcutsOptions): void {
+  const latest = useRef({ dialogs, goTo });
+  useEffect(() => { latest.current = { dialogs, goTo }; });
 
   useEffect(() => {
     if (!active) return undefined;
@@ -44,7 +43,6 @@ export function useShortcuts({ active, admin, dialogs, goTo }: ShortcutsOptions)
       if (e.metaKey || e.ctrlKey) {
         if (e.shiftKey) return;
         if (key === 'k') toggle('palette', e);
-        else if (key === 'b' && latest.current.admin) toggle('terminal', e);
         return;
       }
 

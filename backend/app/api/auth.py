@@ -538,7 +538,7 @@ def login_user(req: UserLogin, request: Request, response: Response, db: Session
 
 @router.post("/stream-token")
 def issue_stream_token(user: UserDB = Depends(require_current_user)):
-    """Issues a short-lived (<=5m) scoped token for SSE/WebSocket query-string connections."""
+    """Issues a short-lived (<=5m) scoped token for the event stream's address, which can't carry a header."""
     stream_tok = create_stream_token(data=session_claims(user), expires_seconds=STREAM_TOKEN_EXPIRE_SECONDS)
     return {"stream_token": stream_tok, "expires_in": STREAM_TOKEN_EXPIRE_SECONDS}
 

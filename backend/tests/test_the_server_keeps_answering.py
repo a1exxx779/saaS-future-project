@@ -2,7 +2,7 @@
 
 Database calls are synchronous. Made on the server's event loop, one that waits for a free connection stops every request,
 and those that hold the connections can't go on to give them back. So reports, the analysis of them, alert webhooks and
-the terminal's sign-in take no connection there, and a report keeps none while it goes on to other work."""
+the live stream's sign-in take no connection there, and a report keeps none while it goes on to other work."""
 
 import asyncio
 import threading
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from app.api import telemetry_routes as tr
+from app.api.auth import require_stream_user
 from app.core.background_loop import BackgroundLoop
 from app.core.security import create_stream_token, get_password_hash
 from app.db.database import SessionLocal, engine
@@ -114,16 +115,17 @@ def test_slack_callbacks_take_none_there(running, path):
     assert threads and server not in threads
 
 
-def test_the_terminals_sign_in_takes_none_there(running):
+def test_the_live_streams_sign_in_takes_none_there(running, monkeypatch):
     live, server, threads = running
+    monkeypatch.delitem(app.dependency_overrides, require_stream_user)
     user_id = f"u-{uuid.uuid4().hex[:8]}"
     with SessionLocal() as db:
         db.add(UserDB(id=user_id, email=f"{user_id}@example.com", hashed_password=get_password_hash("Secret123!"),
                       org_id="org-default", role="admin", is_active=True))
         db.commit()
     threads.clear()
-    with live.websocket_connect(f"/api/v1/terminal/ws?token={create_stream_token({'sub': user_id})}") as ws:
-        assert "ZELQORA" in ws.receive_text()
+    opened = live.get("/api/v1/stream/events", params={"max_events": 1, "token": create_stream_token({"sub": user_id})}, headers={"Authorization": ""})
+    assert opened.status_code == 200 and "CONNECTED" in opened.text
     assert threads and server not in threads
 
 

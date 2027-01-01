@@ -71,10 +71,10 @@ describe('dialogReducer', () => {
   });
 
   it('keeps several dialogs open at once', () => {
-    let s = dialogReducer(closed, { type: 'open', name: 'terminal' });
+    let s = dialogReducer(closed, { type: 'open', name: 'security' });
     s = dialogReducer(s, { type: 'open', name: 'docs' });
-    expect([...s].sort()).toEqual(['docs', 'terminal']);
-    expect([...dialogReducer(s, { type: 'close', name: 'terminal' })]).toEqual(['docs']);
+    expect([...s].sort()).toEqual(['docs', 'security']);
+    expect([...dialogReducer(s, { type: 'close', name: 'security' })]).toEqual(['docs']);
   });
 });
 

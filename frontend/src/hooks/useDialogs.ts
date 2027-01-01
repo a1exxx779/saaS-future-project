@@ -4,7 +4,6 @@ import { useCallback, useMemo, useReducer } from 'react';
 export type DialogName =
   | 'addCluster'
   | 'security'
-  | 'terminal'
   | 'docs'
   | 'auth'
   | 'palette'

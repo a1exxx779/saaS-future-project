@@ -1,7 +1,7 @@
 /**
- * Palette colours for code that draws outside CSS (the 3D view, the terminal's theme), where
- * `var(--color-…)` can't be used. They are read from the tokens in src/styles/tokens.css, so the palette stays
- * defined in one place. Everything rendered as HTML or SVG uses the CSS variables directly.
+ * Palette colours for code that draws outside CSS (the 3D view), where `var(--color-…)` can't be used. They are read
+ * from the tokens in src/styles/tokens.css, so the palette stays defined in one place. Everything rendered as HTML or
+ * SVG uses the CSS variables directly.
  */
 
 export type PaletteName =
@@ -25,18 +25,6 @@ function rgbChannels(name: PaletteName): string {
     if (value) channels.set(name, value);
   }
   return value;
-}
-
-/** The colour as `rgb(r, g, b)`; transparent when the tokens aren't loaded (tests without the stylesheet). */
-export function paletteColor(name: PaletteName): string {
-  const rgb = rgbChannels(name);
-  return rgb ? `rgb(${rgb})` : 'transparent';
-}
-
-/** The colour with an opacity from 0 to 1, as `rgba(r, g, b, a)`. */
-export function paletteRgba(name: PaletteName, alpha: number): string {
-  const rgb = rgbChannels(name);
-  return rgb ? `rgba(${rgb}, ${alpha})` : 'transparent';
 }
 
 /** The colour as light: red, green and blue from 0 to 1, as the 3D view's shaders add them up. Black without the tokens. */

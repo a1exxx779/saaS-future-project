@@ -83,7 +83,7 @@ const ACTIONS: Record<string, string> = {
   RUNBOOK_UPDATE: 'Runbook changed',
   RUNBOOK_DELETE: 'Runbook deleted',
   RUNBOOK_RUN: 'Runbook run',
-  TERMINAL_EXEC: 'Terminal command',
+  TERMINAL_EXEC: 'Terminal command', // ZELQORA had a terminal until January 2027
   ALERT_DESTINATION_CREATED: 'Alert destination added',
   ALERT_DESTINATION_UPDATED: 'Alert destination changed',
   ALERT_DESTINATION_DELETED: 'Alert destination deleted',

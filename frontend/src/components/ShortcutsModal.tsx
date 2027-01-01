@@ -30,7 +30,7 @@ function Keys({ title, rows, off = false }: { title: string; rows: KeyRow[]; off
 }
 
 /** Every key the app has, and the switch for those without Ctrl. */
-export default function ShortcutsModal({ admin, onClose }: { admin: boolean; onClose: () => void }) {
+export default function ShortcutsModal({ onClose }: { onClose: () => void }) {
   const [on, setOn] = useState(singleKeysOn);
   const pages = NAV_ITEMS.flatMap((item) => (item.goKey ? [{ keys: ['G', item.goKey.toUpperCase()], then: true, does: item.title }] : []));
   return (
@@ -52,7 +52,6 @@ export default function ShortcutsModal({ admin, onClose }: { admin: boolean; onC
             title="Everywhere"
             rows={[
               { keys: [CTRL, 'K'], does: 'Go to any page or cluster, or start something' },
-              ...(admin ? [{ keys: [CTRL, 'B'], does: 'Open the terminal' }] : []),
               { keys: ['Esc'], does: 'Close a dialog' },
               { keys: ['Tab'], does: 'At the top of a page: skip the menu' },
               ...(on ? [{ keys: ['?'], does: 'Show these keys' }] : []),

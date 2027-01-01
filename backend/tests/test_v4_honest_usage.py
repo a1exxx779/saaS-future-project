@@ -1,5 +1,5 @@
 """Issue #75, item 26 part E: CPU and memory usage are measured or unknown, never estimated from requests; requests
-are what pods request; the history, terminal and cost report only use measured usage."""
+are what pods request; the history and cost report only use measured usage."""
 
 import json
 import uuid
@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agent import push_agent as agent_mod
-from app.api.terminal_routes import execute_sre_command
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, TelemetrySnapshotDB
 from app.k8s.collector import K8sClusterCollector
@@ -262,25 +261,3 @@ def test_the_fleet_report_says_how_many_namespaces_it_could_not_count(cluster):
     markdown = client.get("/api/v1/reports/fleet-summary?format=markdown")
     assert markdown.status_code == 200
     assert "without measured usage" in markdown.text
-
-
-# --- The terminal ------------------------------------------------------------------------------------------------
-
-
-def test_the_terminal_diagnosis_says_usage_was_not_measured(cluster):
-    _push(cluster, ESTIMATED, "1.4.0")
-    with SessionLocal() as db:
-        out, _, code = execute_sre_command(f"diagnose-cluster {cluster['id']}", db, org_id=cluster["org"])
-    assert code == 0
-    test2 = next(line for line in out.splitlines() if line.startswith("[2/5]"))
-    assert "[N/A]" in test2 and "usage not measured" in test2
-
-
-def test_the_terminal_top_shows_unknown_rather_than_invented_figures(cluster):
-    with SessionLocal() as db:
-        row = db.query(ClusterDB).filter(ClusterDB.id == cluster["id"]).first()
-        row.raw_telemetry_json = json.dumps({"nodes": [{"name": "node-a"}]})
-        db.commit()
-        out, _, _ = execute_sre_command("kubectl top nodes", db, cluster_id=cluster["id"], org_id=cluster["org"])
-    assert "node-a" in out and "<unknown>" in out
-    assert "worker-01" not in out and "28%" not in out
