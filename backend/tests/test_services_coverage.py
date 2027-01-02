@@ -45,7 +45,7 @@ def test_push_agent_telemetry_collector_mock():
     }
 
     with patch("app.agent.push_agent.run_kubectl_json") as mock_kubectl:
-        mock_kubectl.side_effect = [mock_nodes, mock_pods, {"items": []}, {"items": []}, {"items": []}]
+        mock_kubectl.side_effect = [mock_nodes, mock_pods, {"items": []}, {"items": []}, {"items": []}, *[{"items": []}] * 3]
         telemetry = collect_cluster_telemetry("Test-Mock-Cluster")
         assert telemetry["cluster_name"] == "Test-Mock-Cluster"
         assert telemetry["total_nodes"] == 1
@@ -166,7 +166,7 @@ def test_k8s_resource_quantity_parsers_and_real_pod_metrics():
         patch("app.agent.push_agent.run_kubectl_json") as mock_kubectl,
         patch("app.agent.push_agent.fetch_pod_metrics") as mock_top,
     ):
-        mock_kubectl.side_effect = [mock_nodes, mock_pods, {"items": []}, {"items": []}, {"items": []}]
+        mock_kubectl.side_effect = [mock_nodes, mock_pods, {"items": []}, {"items": []}, {"items": []}, *[{"items": []}] * 3]
         mock_top.return_value = {("production", "api-pod-1"): {"app": (0.3, 160.5), "proxy": (0.02, 30.0)}}
         telemetry = collect_cluster_telemetry("Prod-Real-Metrics")
         ns_entry = telemetry["namespaces"][0]

@@ -100,7 +100,7 @@ def _pod(name, containers, init_containers=None):
 def _telemetry(pods):
     nodes = {"items": [{"metadata": {"name": "n1"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}]}
     with (
-        patch("app.agent.push_agent.run_kubectl_json", side_effect=[nodes, {"items": pods}, {"items": []}, {"items": []}, {"items": []}]),
+        patch("app.agent.push_agent.run_kubectl_json", side_effect=[nodes, {"items": pods}, {"items": []}, {"items": []}, {"items": []}, *[{"items": []}] * 3]),
         patch("app.agent.push_agent.fetch_pod_metrics", return_value={}),
     ):
         return collect_cluster_telemetry("c1")

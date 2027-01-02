@@ -69,6 +69,11 @@ _ADDED = [
         "out of memory when Kubernetes says so.",
     ),
     ("1.26.0", "Services that lead to no ready pod are reported. The Helm chart of this version adds the read permission for it."),
+    (
+        "1.27.0",
+        "Ingresses and Gateway API routes that point to a missing Service or port are reported, and a problem names the web "
+        "addresses that are down because of it. The Helm chart of this version adds the read permissions for it.",
+    ),
 ]
 
 

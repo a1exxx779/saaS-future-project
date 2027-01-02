@@ -103,6 +103,9 @@ def main() -> int:
         problems.append("no report arrived through the proxy")
     elif not reports[0].get("total_nodes") or not reports[0].get("total_pods"):
         problems.append("the report has no nodes or no pods: the agent couldn't read the cluster")
+    # The agent runs with the chart's read permissions here, in a cluster without the Gateway API.
+    elif unread := [n for n in reports[0].get("not_checked") or [] if "Service" in n]:
+        problems.append(f"the agent couldn't check the Services and Ingresses: {unread}")
     if PASSWORD in log or "p%40ss" in log:
         problems.append("the agent's log shows the proxy's password")
     for problem in problems:

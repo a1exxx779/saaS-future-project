@@ -143,7 +143,9 @@ export interface PodIssue {
   /** About the status VolumeAlmostFull: `pod_name` is then the storage claim's name. */
   volume?: { percent?: number; size?: string | null; storage_class?: string | null; expandable?: boolean | null; shared?: boolean } | null;
   /** About the status ServiceWithoutPods (agent 1.26.0+): `pod_name` is then the Service's name. */
-  service?: { reason?: string; app?: string } | null;
+  service?: { reason?: string; app?: string; ports?: number[] } | null;
+  /** About the statuses that end in WithoutService (agent 1.27.0+): `pod_name` is then the Ingress's or route's name. */
+  route?: { reason?: string } | null;
   node_name?: string | null;
   log_tail?: string | null;
   recent_events?: string[] | null;

@@ -15,15 +15,27 @@ from sqlalchemy import and_, or_
 from app.db.models import IncidentDB
 
 # The issues that aren't a failing pod's (agent 1.19.0+), and what kubectl calls the thing their `pod_name` names.
-NOT_PODS = {"JobFailed": "job", "CronJobFailed": "cronjob", "VolumeAlmostFull": "pvc", "ServiceWithoutPods": "service"}
+# Routes: an Ingress or a Gateway API route that points to a missing Service or port (agent 1.27.0+).
+ROUTES = {"IngressWithoutService": "ingress", "HTTPRouteWithoutService": "httproute", "GRPCRouteWithoutService": "grpcroute"}
+NOT_PODS = {"JobFailed": "job", "CronJobFailed": "cronjob", "VolumeAlmostFull": "pvc", "ServiceWithoutPods": "service", **ROUTES}
 
 
-_WORDS = {"JobFailed": "Job", "CronJobFailed": "Scheduled job", "VolumeAlmostFull": "Volume", "ServiceWithoutPods": "Service"}
+_WORDS = {
+    "JobFailed": "Job", "CronJobFailed": "Scheduled job", "VolumeAlmostFull": "Volume", "ServiceWithoutPods": "Service",
+    "IngressWithoutService": "Ingress", "HTTPRouteWithoutService": "HTTP route", "GRPCRouteWithoutService": "gRPC route",
+}
 
 
 def what_fails(issue_type: Optional[str]) -> str:
-    """What an issue is about, as the start of a sentence: "Pod", or "Job", "Scheduled job", "Volume" or "Service"."""
+    """What an issue is about, as the start of a sentence: "Pod", or for example "Job", "Volume" or "Ingress"."""
     return _WORDS.get(issue_type or "", "Pod")
+
+
+def another_thing(issue_type: Optional[str], status: Optional[str]) -> bool:
+    """Whether an open incident of this type is about something else than an issue with this status under the same name, such
+    as a Service and its Ingress. Not when either may be a pod: an alert opens incidents with types of its own."""
+    kinds = NOT_PODS.get(issue_type or ""), NOT_PODS.get(status or "")
+    return None not in kinds and kinds[0] != kinds[1]
 
 
 _DIAGNOSIS = re.compile(r"\s*\[AI Root Cause: ([\s\S]*)\]\s*$")

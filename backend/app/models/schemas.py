@@ -229,14 +229,18 @@ class PodIssue(BaseModel):
     # Controller that owns the pod (Deployment, StatefulSet, DaemonSet, Job; "" for none). None from older agents.
     owner_kind: Optional[str] = None
     owner_name: Optional[str] = None
-    # Not every issue is a pod (agent 1.19.0+): for the status JobFailed, CronJobFailed, VolumeAlmostFull or
-    # ServiceWithoutPods (1.26.0+), `pod_name` is the job, the CronJob, the storage claim or the Service, and one of these
-    # says more about it.
+    # Not every issue is a pod (agent 1.19.0+): for the statuses in app.services.incidents.NOT_PODS, `pod_name` is the job, the
+    # CronJob, the storage claim, the Service (1.26.0+), or the Ingress or route (1.27.0+), and one of these says more about it.
     job: Optional[dict] = None
     volume: Optional[dict] = None
     service: Optional[dict] = None
+    route: Optional[dict] = None
     # The Services that lead to no ready pod because of this pod (agent 1.26.0+).
     services: Optional[list[str]] = None
+    # The web addresses that lead to those Services, or to this one (agent 1.27.0+).
+    addresses: Optional[list[str]] = None
+    # What is wrong with an Ingress or route that has the same name: an incident is known by its namespace and name.
+    also: Optional[str] = None
     # For a waiting pod that asks for more CPU or memory than any node has (agent 1.21.0+): how much, how much the largest
     # node gives, and what its container used and needs.
     requests: Optional[dict] = None

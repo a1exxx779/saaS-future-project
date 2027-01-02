@@ -200,6 +200,27 @@ SERVICES = (
 )
 
 
+# Growth item 1, part B. No controller runs for them: what they point to is checked, not whether the addresses answer.
+def ingress(name: str, svc: str, port: int = 80) -> str:
+    backend = {"service": {"name": svc, "port": {"number": port}}}
+    return json.dumps({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": {"name": name, "namespace": NS},
+                       "spec": {"rules": [{"host": f"{name}.example.com", "http": {"paths": [{"path": "/", "pathType": "Prefix", "backend": backend}]}}]}})
+
+
+def gateway_route(kind: str, name: str, svc: str, port: int = 80) -> str:
+    return json.dumps({"apiVersion": "gateway.networking.k8s.io/v1", "kind": kind, "metadata": {"name": name, "namespace": NS},
+                       "spec": {"parentRefs": [{"name": "main"}], "hostnames": [f"{name}.example.com"],
+                                "rules": [{"backendRefs": [{"name": svc, "port": port}]}]}})
+
+
+ROUTES = (
+    ingress("way-typo", "svc-god"), ingress("way-port", "svc-good", 81), ingress("way-good", "svc-good"),
+    ingress("way-nopods", "svc-app"), ingress("way-crash", "svc-crasher"), ingress("way-zero", "svc-zero"),
+    gateway_route("HTTPRoute", "way-http", "svc-none"), gateway_route("HTTPRoute", "way-http-good", "svc-good"),
+    gateway_route("GRPCRoute", "way-grpc", "svc-good", 81),
+)
+
+
 def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never", settings: str = "") -> str:
     """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data;
     `settings` a ConfigMap that may be missing, as environment variables."""
@@ -363,7 +384,7 @@ def deploy() -> None:
     node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
     subprocess.run(["docker", "exec", node, "sh", "-c", f"mkdir -p {SMALL_DISK} && mount -t tmpfs -o size=64m tmpfs {SMALL_DISK}"],
                    check=True, timeout=60)
-    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, *SERVICES, full_volume(node)):
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, *SERVICES, *ROUTES, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
     for name, cpu in (("big-web", "100m"), ("big-new", "500")):  # without copies until it asks for that: big-new must never run
         kubectl("create", "deployment", name, "--image=nginx:alpine", "--replicas=0", "-n", NS)
@@ -755,6 +776,9 @@ def check_services_without_pods(api: Api, expect) -> None:
         time.sleep(0 if named else 2)
     expect(bool(named) and named["services"] == ["svc-crasher"] and "Service svc-crasher has no ready pod now" in named["fix_plan"]["problem"],
            f"the incident of a crashed app names its Service (is {(named or {}).get('services')})")
+    for issue, address in ((named, "way-crash.example.com/"), (issues["svc-app"], "way-nopods.example.com/")):
+        expect((issue or {}).get("addresses") == [address] and f"The address {address} leads there." in issue["fix_plan"]["problem"],
+               f"and the address that leads there (is {(issue or {}).get('addresses')})")
 
     def found() -> dict[str, str]:
         rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, limit="200")
@@ -773,6 +797,41 @@ def check_services_without_pods(api: Api, expect) -> None:
     while set(found().values()) != {"RESOLVED"} and time.time() < deadline:
         time.sleep(3)
     expect(found() == dict.fromkeys(bad, "RESOLVED"), f"their incidents close once they lead to a ready pod (are {found()})")
+
+
+def check_routes_without_service(api: Api, expect) -> None:
+    """Growth item 1, part B: an Ingress or route to a missing Service or port is reported, and closes when it is put right. None
+    of the others is: those that work, and those whose Service has no ready pod, which is the Service's or the app's incident."""
+    wanted = {
+        "way-typo": ("IngressWithoutService", "way-typo.example.com/ leads to Service svc-god, which doesn't exist. There is a Service svc-good."),
+        "way-port": ("IngressWithoutService", "leads to port 81 of Service svc-good, which has no such port. It has 80."),
+        "way-http": ("HTTPRouteWithoutService", "way-http.example.com/ leads to Service svc-none, which doesn't exist."),
+        "way-grpc": ("GRPCRouteWithoutService", "leads to port 81 of Service svc-good, which has no such port. It has 80."),
+    }
+    issues = wait_for_plans(api, dict.fromkeys(wanted, "route_without_service"), timeout=120)
+    for name, (status, words) in wanted.items():
+        issue = issues[name]
+        print(f"{name}: {issue['message']} :: {issue['fix_plan']['fix']}", flush=True)
+        expect((issue["pod_name"], issue["status"]) == (name, status) and words in issue["message"],
+               f"{name}: the reason is named (is {issue['status']}: {issue['message']})")
+        expect(issue["fix_plan"]["action"] is None, f"{name}: no fix is offered")
+
+    def found() -> dict[str, str]:
+        rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, limit="200")
+        return {f"{i.get('namespace')}/{i.get('pod_name')}": i["status"] for i in rows if str(i.get("issue_type")).endswith("WithoutService")}
+
+    bad = {f"{NS}/{name}" for name in wanted}
+    expect(set(found()) == bad, f"no other Ingress or route ever got an incident (have {found()})")
+    unread = [n for n in api.call("GET", f"/clusters/{api.cluster_id}").get("not_checked") or [] if "Ingress" in n or "Route" in n]
+    expect(not unread, f"every Ingress and route could be checked (says {unread})")
+
+    for right in (ingress("way-typo", "svc-good"), ingress("way-port", "svc-good"), gateway_route("HTTPRoute", "way-http", "svc-good"),
+                  gateway_route("GRPCRoute", "way-grpc", "svc-good")):
+        kubectl("apply", "-f", "-", stdin=right)
+    deadline = time.time() + 60
+    while set(found().values()) != {"RESOLVED"} and time.time() < deadline:
+        time.sleep(3)
+    expect(found() == dict.fromkeys(bad, "RESOLVED"), f"their incidents close once they lead to a Service (are {found()})")
 
 
 def jobs_now() -> set[str]:
@@ -997,6 +1056,7 @@ def main() -> int:
     check_requests_no_node_has(api, expect)
     check_failed_jobs_and_full_volume(api, expect)
     check_services_without_pods(api, expect)
+    check_routes_without_service(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)
 

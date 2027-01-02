@@ -18,7 +18,7 @@ from app.services.cluster_overview import SUMMARY_LISTS
 from app.services.copilot_context import MARKERS
 from app.services.fix_names import fix_name
 from app.services.fix_planner import attach_fix_plan
-from app.services.incidents import NOT_PODS, namespace_of
+from app.services.incidents import NOT_PODS, ROUTES, namespace_of, what_fails
 from app.services.scorecard_service import get_incident_detail_service
 
 BUILT_IN_ANSWERS = "Built-in answers"
@@ -118,7 +118,10 @@ def question_about(story: dict[str, Any], question: str) -> str:
             restart_count=issue.get("restart_count"),
             reported=issue,
         ),
-        *(["This is about a Service, not a pod: it has no containers, log or restarts of its own."] if story["issue_type"] == "ServiceWithoutPods" else []),
+        *(
+            [f"This is about a{'n' if story['issue_type'] == 'IngressWithoutService' else ''} {what_fails(story['issue_type'])}, not a pod: it has no containers, log or restarts of its own."]
+            if story["issue_type"] in {"ServiceWithoutPods", *ROUTES} else []
+        ),
         f"Cluster: {story['cluster_name']}",
         f"Incident: {story['issue_type']}, {story['severity']}, "
         + (f"resolved {format_utc_display(story['resolved_at'])}" if story["status"] == "RESOLVED" else "still open"),
@@ -196,6 +199,7 @@ def _no_longer(story: dict[str, Any]) -> str:
 _SHOWS = {
     "pvc": "It shows the volume's size, storage class and events.",
     "service": "It shows the labels and ports the Service looks for, and the addresses of its ready pods (Endpoints).",
+    **dict.fromkeys(ROUTES.values(), "It shows its addresses, and the Service and port that each one leads to."),
 }
 
 

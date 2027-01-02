@@ -53,7 +53,7 @@ from app.services.cloud_provider import provider_label
 from app.services.cluster_overview import SUMMARY_LISTS, live_cluster_data, overview_from_telemetry
 from app.services.fix_planner import classify_agent_result, failure_family
 from app.services.fix_pull_requests import ended_event, follow_pull_requests
-from app.services.incidents import namespace_of, pod_key, same_pod, what_fails, what_is_fixed
+from app.services.incidents import another_thing, namespace_of, pod_key, same_pod, what_fails, what_is_fixed
 from app.services.metrics_trend import snapshot_due
 from app.services.plans import require_room_for_clusters
 from app.services.remediation_policy import (
@@ -836,6 +836,22 @@ def _ingest_telemetry_db_sync(
             iss_dict.update({key: before[key] for key in _SERVER_DECIDED if before.get(key)})
 
         existing_inc = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, same_pod(p_ns, p_name), IncidentDB.status == "ACTIVE").first()
+        if existing_inc and another_thing(existing_inc.issue_type, p_status):
+            # A Service and its Ingress often have one name. What is listed now isn't what this incident is about.
+            existing_inc.status = "RESOLVED"
+            existing_inc.resolved_at = utc_now_str()
+            record_incident_event(
+                db,
+                incident_id=existing_inc.id,
+                cluster_id=c_id,
+                org_id=org_id,
+                pod_name=p_name,
+                namespace=p_ns,
+                event_type="RESOLVED",
+                details=f"Closed: the last report lists the {what_fails(p_status)} of this name instead, which has its own incident.",
+                ts=now_iso,
+            )
+            existing_inc = None
         if not existing_inc:
             inc = IncidentDB(
                 cluster_id=c_id,
