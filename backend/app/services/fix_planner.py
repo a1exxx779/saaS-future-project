@@ -158,7 +158,7 @@ def _undo_command(target: str, back_to: Optional[dict]) -> str:
 
 def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str] = None, *,
           needs_approval: bool = False, may_not_help: bool = False, rollback_to: Optional[dict] = None,
-          target_size: Optional[str] = None, measuring: bool = False) -> dict[str, Any]:
+          target_size: Optional[str] = None, measuring: bool = False, already_tried: bool = False) -> dict[str, Any]:
     return {
         "kind": kind,
         "problem": problem,
@@ -176,6 +176,8 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
         "target_size": target_size,
         # No fix yet, but there may be one in a few minutes: the agent is still measuring what the app uses.
         "measuring": measuring,
+        # This fix ran and the problem is still there: it helps only after somebody removed the cause.
+        "already_tried": already_tried,
     }
 
 
@@ -563,7 +565,7 @@ def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, 
     # so it would fail the same way; a CronJob's new run uses its definition as it is now.
     rerun = facts.get("rerun")
     if rerun == "ok" and _safe_names(name, ns) and (scheduled or not (out_of_memory or any(e in last_reason for e in _START_ERRORS))):
-        return _rerun_plan(problem, name, ns, scheduled=scheduled, out_of_memory=out_of_memory)
+        return _rerun_plan(problem, name, ns, scheduled=scheduled, out_of_memory=out_of_memory, tried=_is_rerun(run, name))
     if rerun == "running":
         fix = "It is running again now. This closes by itself when that run works."
     elif rerun == "argo_hook":
@@ -591,11 +593,30 @@ def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, 
     return _plan(JOB_FAILED, problem, fix, command)
 
 
-def _rerun_plan(problem: str, name: str, ns: str, *, scheduled: bool, out_of_memory: bool) -> dict[str, Any]:
+_RERUN = re.compile(r"-rerun-[0-9a-f]{8}$")
+
+
+def _is_rerun(run: Any, name: str) -> bool:
+    """Whether the job's last failed run is one that a fix started: the agent names those after the job (`rerun_name`)."""
+    if not isinstance(run, str) or run == name or not _RERUN.search(run):
+        return False
+    return _RERUN.sub("", run) == _RERUN.sub("", name)[:40].rstrip("-.")
+
+
+def _rerun_plan(problem: str, name: str, ns: str, *, scheduled: bool, out_of_memory: bool, tried: bool) -> dict[str, Any]:
     if scheduled:
         first = "Raise the memory limit in its definition first: it ran out of memory." if out_of_memory else "Fix the cause first: its log shows it."
-        fix = f"Run it once now, without waiting for its next scheduled time. {first} All of it runs from the start, so it must be safe to run twice."
+        if tried:
+            fix = f"It was run again and failed too. {first} Then run it once more, or wait for its next scheduled time. All of it runs from the start, so it must be safe to run twice."
+        else:
+            fix = f"Run it once now, without waiting for its next scheduled time. {first} All of it runs from the start, so it must be safe to run twice."
         command = f"kubectl create job <new name> --from=cronjob/{name} -n {ns}"
+    elif tried:
+        fix = (
+            "It was run again and failed too. Remove the cause first: its log shows it. Then run it again, as a copy that starts from "
+            "the beginning. If the job itself is wrong, change its definition and create it again instead. It must be safe to run twice."
+        )
+        command = f"kubectl create -n {ns} -f <a copy of job {name} with a new name>"
     else:
         fix = (
             "Run it again, as a copy that starts from the beginning. That helps when the cause was outside the job, such as a service "
@@ -603,7 +624,7 @@ def _rerun_plan(problem: str, name: str, ns: str, *, scheduled: bool, out_of_mem
             "be safe to run twice."
         )
         command = f"kubectl create -n {ns} -f <a copy of job {name} with a new name>"
-    return _plan(JOB_FAILED, problem, fix, command, "rerun_job", needs_approval=True, may_not_help=True)
+    return _plan(JOB_FAILED, problem, fix, command, "rerun_job", needs_approval=True, may_not_help=True, already_tried=tried)
 
 
 def bigger_volume(size: Any) -> Optional[str]:

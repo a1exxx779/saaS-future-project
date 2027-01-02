@@ -702,6 +702,9 @@ def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
     expect(all(states[name] == ["RESOLVED"] for name in closed),
            f"the incidents close when the job worked, the volume has room again and the CronJob is deleted (are {states})")
     expect(states["yearly-cron"] == ["ACTIVE"], f"a run that failed again is still the same open incident (is {states['yearly-cron']})")
+    plan = wait_for_plans(api, {"yearly-cron": "job_failed"}, timeout=60)["yearly-cron"]["fix_plan"]
+    expect(plan.get("already_tried") is True and plan["fix"].startswith("It was run again and failed too."),
+           f"and it says that running it again didn't help (says {plan['fix']})")
 
 
 def jobs_now() -> set[str]:

@@ -505,13 +505,15 @@ EOF
 - Within about a minute, an incident for the job `migrate`, with `no such table: orders` from its log. With your own AI on, the cause is in its words: it names the missing table, and speaks of a job, not of a pod.
 - The fix: **Run the job again**. It waits for approval with every rule, also when you start it.
 
-Remove the cause, then approve the fix:
+**Before you approve it**, remove the cause. The fix only repeats the job, it can't create what is missing:
 
 ```bash
 kubectl -n shop create configmap orders-table --from-literal=TABLE=orders
 ```
 
-`kubectl -n shop get jobs` then shows a new job, `migrate-rerun-…`, that is complete. The incident is resolved.
+Now approve the fix. `kubectl -n shop get jobs` then shows a new job, `migrate-rerun-…`, that is complete. The incident is resolved.
+
+**If you approved it first:** the new run fails too. The incident then says "It was run again and failed too. Remove the cause first", and the button is no longer the filled one. Create the ConfigMap, then press **Run the job again** and approve it.
 
 **Clean up:** `kubectl -n shop delete jobs --all && kubectl -n shop delete configmap orders-table`
 

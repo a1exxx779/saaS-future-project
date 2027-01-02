@@ -266,6 +266,24 @@ describe('the fix', () => {
     expect(step('The result').getByText('The pod still crashed.')).toBeInTheDocument();
   });
 
+  it('that was tried in vain says what to do first, and its button is no longer the main one', () => {
+    const report = (already_tried) => ({ reported_at: ago(1), is_demo: false, out_of_date: false, issue: issue({ fix_plan: {
+      ...issue().fix_plan, kind: 'job_failed', action: 'rerun_job', needs_approval: true, already_tried,
+      fix: already_tried ? 'It was run again and failed too. Remove the cause first: its log shows it.' : 'Run it again.',
+    } }) });
+    const button = () => step('The fix').getByRole('button', { name: 'Run the job again (needs approval)' });
+    const { unmount } = show(incident({ pod_report: report(false) }));
+    expect(button()).toHaveClass('btn-primary');
+    unmount();
+    show(incident({ pod_report: report(true), fixes: [fix({ action_type: 'rerun_job', status: 'FAILED', completed_at: ago(5) })] }));
+    expect(step('The fix').getByText('What to do next')).toBeInTheDocument();
+    expect(step('The fix').getByText(/^It was run again and failed too\. Remove the cause first/)).toBeVisible();
+    expect(step('The fix').queryByText(/What ZELQORA would do/)).toBeNull();
+    expect(button()).toBeEnabled(); // the cause may be gone by now
+    expect(button()).toHaveClass('btn-secondary');
+    expect(button()).not.toHaveClass('btn-primary');
+  });
+
   it.each([
     ['scale_memory', 'ZELQORA won’t propose it again for this version of the app while this incident is open.', 'You can still send it'],
     ['restart', 'ZELQORA won’t propose it again for this version of the app while this incident is open.', 'What ZELQORA would do next'],

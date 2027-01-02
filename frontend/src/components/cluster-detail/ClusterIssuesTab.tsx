@@ -54,7 +54,7 @@ function FixButton({ issue, onFix, does, disabled = false, small = false }: { is
   return (
     <button
       type="button"
-      className={`btn ${small ? 'btn-secondary zq-btn-sm' : 'btn-primary'}`}
+      className={`btn ${small ? 'btn-secondary zq-btn-sm' : fix.plan?.already_tried ? 'btn-secondary' : 'btn-primary'}`}
       onClick={() => {
         if (fix.action && confirmPlannedFix(fix.plan)) onFix(issue.pod_name, issue.namespace, fix.action);
       }}

@@ -18,6 +18,7 @@ export function openFix(incident: IncidentDetail): { name: string; state: string
   if (!planned || planned.fix_plan?.measuring) return null;
   const { automatic, action } = classifyRemediationAction(planned);
   const old = incident.pod_report?.out_of_date ? ', from the last report' : '';
+  if (planned.fix_plan?.already_tried) return { name: 'What to do', state: `The last try didn’t help${old}` };
   return automatic && action
     ? { name: describeAction(action), state: `Proposed fix${old}` }
     : { name: 'What to do', state: `No safe automatic fix${old}` };
