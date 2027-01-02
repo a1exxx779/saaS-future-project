@@ -301,8 +301,13 @@ jobs:
           expect yes get nodes --subresource=stats
           expect yes list services --all-namespaces
           expect yes list ingresses.networking.k8s.io --all-namespaces
-          expect yes list httproutes.gateway.networking.k8s.io --all-namespaces
-          expect yes list grpcroutes.gateway.networking.k8s.io --all-namespaces
+          # This cluster doesn't have the Gateway API yet, and `can-i` can't ask about a kind it doesn't know. The API server can.
+          for kind in httproutes grpcroutes; do
+            got=$(printf '{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","spec":{"user":"%s","resourceAttributes":{"group":"gateway.networking.k8s.io","resource":"%s","verb":"list"}}}' "$SA" "$kind" \
+              | kubectl create -f - -o jsonpath='{.status.allowed}')
+            [ "$got" = "true" ] || { echo "::error::the agent may not list $kind (got '$got')"; exit 1; }
+            echo "ok: yes  list $kind"
+          done
           expect no patch ingresses.networking.k8s.io --all-namespaces
           expect no list secrets --all-namespaces
           # nodes/proxy would also let it run commands in every container of a node.
