@@ -120,7 +120,7 @@ def scan(monkeypatch):
 
     def _scan(*pods, jobs=(), cron=(), claims=(), nodes=(node(),), stats=None, classes=(), after=0):
         clock["now"] += after
-        lists = {"pods": pods, "nodes": nodes, "jobs": jobs, "cronjobs": cron, "storageclasses": classes, "services": ()}
+        lists = {"pods": pods, "nodes": nodes, "jobs": jobs, "cronjobs": cron, "storageclasses": classes, "services": (), **dict.fromkeys(agent._ROUTE_KINDS.values(), ())}
 
         def _list(args):
             found = lists[args[1]]
@@ -688,6 +688,8 @@ def test_from_the_report_to_the_incident_and_back(scan):
     ("CronJobFailed", "Scheduled job", "kubectl get cronjobs -n shop"),
     ("VolumeAlmostFull", "Volume", "kubectl describe pvc nightly -n shop"),
     ("ServiceWithoutPods", "Service", "kubectl describe service nightly -n shop"),
+    ("IngressWithoutService", "Ingress", "kubectl describe ingress nightly -n shop"),
+    ("HTTPRouteWithoutService", "HTTP route", "kubectl describe httproute nightly -n shop"),
 ])
 def test_an_alert_names_what_fails(monkeypatch, status, kind, command):
     incident = IncidentDB(cluster_id="c", org_id="o", cluster_name="prod", pod_name="nightly", namespace=NS, issue_type=status, severity="WARNING", message="It failed.")

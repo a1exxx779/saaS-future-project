@@ -45,7 +45,8 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [F13](#f13-problems-without-an-automatic-fix) Problems without an automatic fix | real cluster | not yet |
 | [F14](#f14-an-app-that-was-killed-but-not-for-its-memory) An app that was killed, but not for its memory | real cluster | not yet |
 | [F15](#f15-a-startup-step-that-never-finishes) A startup step that never finishes | real cluster | not yet |
-| [F16](#f16-a-service-that-leads-to-no-pod) A Service that leads to no pod | real cluster | not yet |
+| [F16](#f16-a-service-that-leads-to-no-pod) A Service that leads to no pod | real cluster | January 2027 |
+| [F17](#f17-a-web-address-that-leads-nowhere) A web address that leads nowhere | real cluster | not yet |
 | **Decisions and rules** | | |
 | [D1](#d1-approve-after-a-dry-run) Approve after a dry run | real cluster | partly, December 2026 |
 | [D2](#d2-reject) Reject | partly | December 2026 |
@@ -142,6 +143,7 @@ Every test below works either way. "Approve the fix" means: open **Approvals**, 
 | A new pod that isn't ready | 5 minutes |
 | An init container that doesn't finish | 15 minutes |
 | A Service that leads to no ready pod | 5 minutes |
+| An Ingress or route to a missing Service or port | 5 minutes |
 | A crash incident closes by itself | after the pod ran 5 minutes without a crash |
 | ZELQORA watches an app after a fix | 15 minutes |
 | A fix nobody decides on expires | after 24 hours |
@@ -752,6 +754,45 @@ kubectl -n shop patch deployment checkout --type=json -p '[{"op":"add","path":"/
 **Scaled to zero is no problem:** run `kubectl -n shop scale deployment checkout --replicas=0`, and all of these incidents close.
 
 **Clean up:** `kubectl -n shop delete deployment/checkout service/checkout service/checkout-web service/checkout-good`
+
+### F17. A web address that leads nowhere
+
+Needs agent 1.27.0 or newer ([C5](#c5-update-the-agent)). The app runs fine, but two addresses don't reach it: one names a Service that doesn't exist, the other a port its Service doesn't have. The addresses needn't work, and the cluster needs no Ingress controller: ZELQORA looks at what they point to.
+
+**Do**
+
+```bash
+kubectl -n shop create deployment store --image=nginx:alpine --port=80
+kubectl -n shop expose deployment store --port=80
+kubectl -n shop create ingress store-typo --rule="store.example.com/*=stoer:80"
+kubectl -n shop create ingress store-port --rule="port.example.com/*=store:81"
+kubectl -n shop create ingress store-good --rule="good.example.com/*=store:80"
+```
+
+**You should see**
+
+- Nothing for 5 minutes, as in F16. The same `export SERVICE_AFTER_SECONDS=30` makes it 30 seconds.
+- An incident for the Ingress `store-typo`: `store.example.com/` leads to Service `stoer`, which doesn't exist, and there is a Service `store`.
+- An incident for the Ingress `store-port`: Service `store` has no port 81, it has 80.
+- No incident for `store-good`, and no button that runs a fix.
+
+**Then:** put the first one right, and its incident closes with the next report:
+
+```bash
+kubectl -n shop create ingress store-typo --rule="store.example.com/*=store:80" --dry-run=client -o yaml | kubectl apply -f -
+```
+
+kubectl warns that the Ingress wasn't created with `apply`. That is fine.
+
+**Then let the Service lead nowhere:**
+
+```bash
+kubectl -n shop set selector service/store app=stoer
+```
+
+After 5 minutes there is one new incident, for the Service `store`. It names the addresses `good.example.com/` and `store.example.com/`, and their Ingresses get none.
+
+**Clean up:** `kubectl -n shop delete deployment/store service/store ingress/store-typo ingress/store-port ingress/store-good`
 
 ---
 
@@ -1474,6 +1515,7 @@ Cluster (for example minikube in Codespaces):
 - [ ] F14 An app that was killed, but not for its memory
 - [ ] F15 A startup step that never finishes
 - [ ] F16 A Service that leads to no pod
+- [ ] F17 A web address that leads nowhere
 
 **Decisions and rules**
 - [ ] D1 Approve after a dry run

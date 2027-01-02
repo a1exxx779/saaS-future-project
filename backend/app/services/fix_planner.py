@@ -21,6 +21,7 @@ import math
 import re
 from typing import Any, Callable, Iterable, Optional
 
+from app.services.incidents import ROUTES
 from app.services.restart_impact import assess_restart_impact, find_deployment
 from app.services.self_healing import compute_scaled_memory_limit, reported_mb
 from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_change, rollback_target
@@ -41,6 +42,7 @@ STUCK_TERMINATING = "stuck_terminating"
 JOB_FAILED = "job_failed"
 VOLUME_FULL = "volume_full"
 SERVICE_WITHOUT_PODS = "service_without_pods"
+ROUTE_WITHOUT_SERVICE = "route_without_service"
 NODE_LOST = "node_lost"
 CLUSTER_UNREACHABLE = "cluster_unreachable"
 AGENT_REQUIRED = "agent_required"
@@ -185,15 +187,32 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
 def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     """Returns the fix plan for one issue (a PodIssue as a dict) given the cluster's reported deployments."""
     plan = _plan_for(issue, deployments)
+    more = []
     down = issue.get("services")  # agent 1.26.0+: the Services that have no ready pod because of this one
     names = [n for n in down if _safe_names(n)] if isinstance(down, list) else []
     if names:
-        named = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-        plan["problem"] = plan["problem"].rstrip() + ("" if plan["problem"].rstrip().endswith((".", "!", "?")) else ".") + (
-            f" Service {named} has no ready pod now, so its callers get no answer." if len(names) == 1
-            else f" Services {named} have no ready pod now, so their callers get no answer."
+        more.append(
+            f"Service {_first(names)} has no ready pod now, so its callers get no answer." if len(names) == 1
+            else f"Services {_first(names)} have no ready pod now, so their callers get no answer."
         )
+    led = issue.get("addresses")  # agent 1.27.0+: what somebody opens to reach them, or the Service this is about
+    addresses = [a for a in led if isinstance(a, str) and _ADDRESS.fullmatch(a)] if isinstance(led, list) else []
+    if addresses:
+        more.append(f"The address {addresses[0]} leads there." if len(addresses) == 1 else f"The addresses {_first(addresses)} lead there.")
+    if isinstance(issue.get("also"), str) and issue["also"].strip():
+        more.append(issue["also"].strip()[:1000])
+    if more:
+        problem = plan["problem"].rstrip()
+        plan["problem"] = " ".join([problem if problem.endswith((".", "!", "?")) else f"{problem}.", *more])
     return plan
+
+
+# A host name (or none) and a path, as agents write them: shop.example.com/cart, /cart (any host name).
+_ADDRESS = re.compile(r"[A-Za-z0-9.*-]{0,253}/[!-~]{0,80}(?: \(any (?:other )?host name\))?")
+
+
+def _first(names: list[str]) -> str:
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
 def _plan_for(issue: dict, deployments: Iterable[Any]) -> dict[str, Any]:
@@ -270,13 +289,16 @@ def _plan_for(issue: dict, deployments: Iterable[Any]) -> dict[str, Any]:
             "kubectl get pods -n zelqora-system",
         )
 
-    # Not pods, but reported like them (agent 1.19.0+): `pod_name` is the job, the CronJob, the storage claim or the Service.
+    # Not pods, but reported like them (agent 1.19.0+): `pod_name` is the job, the CronJob, the storage claim,
+    # the Service or the route.
     if status in ("jobfailed", "cronjobfailed"):
         return _job_plan(issue, pod, ns, scheduled=status == "cronjobfailed")
     if status == "volumealmostfull":
         return _volume_plan(issue, pod, ns)
     if status == "servicewithoutpods":  # agent 1.26.0+
         return _service_plan(issue, pod, ns)
+    if status_raw in ROUTES:  # agent 1.27.0+
+        return _route_plan(issue, pod, ns, status_raw)
 
     # Stuck deleting. Clearing finalizers skips the cleanup they guard (often storage), so it needs a person's OK.
     if status == "terminating" or "finalizer" in all_text:
@@ -557,7 +579,7 @@ def _bad_config_plan(message: str, c_label: str, describe: str, undo: Optional[C
 
 
 def _facts(issue: dict, name: str) -> dict:
-    """What the agent says about the job, the volume or the Service. The report isn't checked beyond its form, so neither is this."""
+    """What the agent says about the job, the volume, the Service or the route. The report isn't checked beyond its form, so neither is this."""
     facts = issue.get(name)
     return facts if isinstance(facts, dict) else {}
 
@@ -636,6 +658,24 @@ def _service_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
         fix += " If a Helm chart or a Git repository sets them, change it there."
     message = str(issue.get("message") or "").strip()
     return _plan(SERVICE_WITHOUT_PODS, f"{what} {message}".strip(), fix, command)
+
+
+def _route_plan(issue: dict, name: str, ns: str, status: str) -> dict[str, Any]:
+    """What to look at for an Ingress or a Gateway API route that points to a missing Service or port. No fix to run: whether
+    the name is wrong or the Service is missing only its owner knows."""
+    kind, resource = status.removesuffix("WithoutService"), ROUTES[status]
+    if _facts(issue, "route").get("reason") == "port":
+        what = "a port that its Service doesn't have"
+        fix = f"In the {kind}, use a port that the Service has: the Service's own port, not the one the app listens on (targetPort)."
+    else:
+        what = "a Service that doesn't exist"
+        fix = f"Correct the Service's name in the {kind}, or create the Service. If the app was removed on purpose, delete the {kind} too."
+    fix += " If a Helm chart or a Git repository sets it, change it there."
+    command = f"kubectl describe {resource} {name} -n {ns}" if _safe_names(name, ns) else f"kubectl get {resource} -A"
+    message = str(issue.get("message") or "").strip()
+    return _plan(
+        ROUTE_WITHOUT_SERVICE, f"{kind} {name} sends requests to {what}, so they get an error instead of an answer. {message}".strip(), fix, command,
+    )
 
 
 _RERUN = re.compile(r"-rerun-[0-9a-f]{8}$")
@@ -841,12 +881,13 @@ _FAILURE_FAMILIES = {
     "CronJobFailed": "job",
     "VolumeAlmostFull": "disk",
     "ServiceWithoutPods": "service",
+    **dict.fromkeys(ROUTES, "route"),
 }
 
 
 def failure_family(status: Optional[str]) -> str:
     """The kind of failure an issue status is: image, config, starting, not_ready, pending, terminating, job, disk,
-    service, or crash (anything else)."""
+    service, route, or crash (anything else)."""
     return _FAILURE_FAMILIES.get(status or "", "crash")
 
 

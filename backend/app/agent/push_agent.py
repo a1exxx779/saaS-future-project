@@ -8,6 +8,7 @@ No pip install or external packages required!
 import argparse
 import base64
 import binascii
+import difflib
 import hashlib
 import hmac
 import http.client
@@ -29,7 +30,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.26.0"
+AGENT_VERSION = "1.27.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -76,7 +77,9 @@ def run_kubectl_json(cmd_args: list[str]):
         logger.error("`kubectl` binary not found in PATH.")
         sys.exit(1)
     except subprocess.CalledProcessError as e:
-        problem = (e.stderr or "").strip()[:300] or f"exit status {e.returncode}"
+        # Before the error itself, kubectl writes a line (E0102 10:00:00 …) for each add-on of the cluster that doesn't answer.
+        said = (e.stderr or "").strip()
+        problem = (re.sub(r"(?m)^[EWI]\d{4} .*\n", "", said) or said)[:300] or f"exit status {e.returncode}"
     except subprocess.TimeoutExpired:
         problem = f"no answer within {KUBECTL_LIST_TIMEOUT} s"
     except ValueError as e:  # not JSON (a truncated answer), or not a list
@@ -1798,9 +1801,12 @@ SERVICE_AFTER_SECONDS = 300
 MAX_SERVICE_ISSUES = 100
 # Namespaces whose apps are read in one scan, to see whether a Service without pods is meant to have some. In turns.
 MAX_SERVICE_NAMESPACES = 10
-# list: the Services of the last scan that could read them. since: uid -> when it was first without pods. apps: namespace ->
-# (when they were read, its apps).
-_SERVICES: dict = {"list": None, "since": {}, "uids": set(), "apps": {}}
+# list: the Services of the last scan that could read them. all: the ports of every Service, also of those that choose no pods,
+# by (namespace, name). since: uid -> when it was first without pods. apps: namespace -> (when they were read, its apps).
+_SERVICES: dict = {"list": None, "all": None, "since": {}, "uids": set(), "apps": {}}
+
+
+_SERVICE_CHECKS = "Services that lead to no ready pod, and Ingresses or routes that point to a missing Service"
 
 
 def service_after_seconds() -> int:
@@ -1834,20 +1840,37 @@ def _slim_service(item: dict) -> dict | None:
     }
 
 
+def _ports_by_service(items: list[dict]) -> dict[tuple[str, str], dict]:
+    """Every Service's ports, by (namespace, name): what an Ingress or a route can point to."""
+    return {
+        (str((i.get("metadata") or {}).get("namespace") or "default"), str((i.get("metadata") or {}).get("name") or "")): {
+            "external": (i.get("spec") or {}).get("type") == "ExternalName",
+            "ports": [
+                {"port": p.get("port"), "name": str(p.get("name") or ""), "target": p.get("targetPort") or p.get("port")}
+                for p in (i.get("spec") or {}).get("ports") or []
+            ],
+        }
+        for i in items
+    }
+
+
 def read_services() -> tuple[list[dict] | None, str]:
     """The cluster's Services that choose pods, and why they can't be checked ("" when they can).
 
     When kubectl fails, those of the last scan; None when the agent may not list them (a Helm release from before 1.26)."""
     try:
-        _SERVICES["list"] = [s for s in map(_slim_service, run_kubectl_json(["get", "services", "-A"])["items"]) if s]
+        items = run_kubectl_json(["get", "services", "-A"])["items"]
+        _SERVICES.update(list=[s for s in map(_slim_service, items) if s], all=_ports_by_service(items))
     except ClusterUnreadable as exc:
         if "forbidden" in str(exc).lower():
-            _SERVICES.update(list=None, since={}, uids=set(), apps={})
+            _SERVICES.update(list=None, all=None, since={}, uids=set(), apps={})
             return None, (
-                "Services that lead to no ready pod: the agent isn't allowed to read Services. Upgrade its Helm release to this "
+                f"{_SERVICE_CHECKS}: the agent isn't allowed to read Services. Upgrade its Helm release to this "
                 "version's chart, or let its service account list services."
             )
         logger.warning("%s. Services are checked as the last scan saw them.", exc)
+        if _SERVICES["list"] is None:
+            return None, f"{_SERVICE_CHECKS}: kubectl couldn't read the Services. The agent's log says why."
     return _SERVICES["list"], ""
 
 
@@ -2021,7 +2044,7 @@ def collect_service_issues(
         ]
         if dead and (ready or not down):
             if long_enough(service):
-                found.append((service, ("port", "its pods don't have its port", _missing_ports(service, dead, ports), {})))
+                found.append((service, ("port", "its pods don't have its port", _missing_ports(service, dead, ports), {"ports": [p["port"] for p in dead]})))
         elif ready:
             if ports and service["ports"] and not any(isinstance(p["target"], str) or p["target"] in ports.values() for p in service["ports"]):
                 unsure.append(f"{ns}/{name}")
@@ -2086,6 +2109,249 @@ def ports_not_checked(unsure: list[str]) -> list[str]:
     return [
         f"Whether {'a Service reaches its app' if one else f'{len(unsure)} Services reach their apps'} ({named}): {'it sends' if one else 'they send'} "
         "traffic to a port number that isn't among the ports the app's pods list. That can be right, and Kubernetes doesn't tell whether anything listens there."
+    ]
+
+
+# --- Ingresses and Gateway API routes that point to a missing Service or port (agent 1.27.0) --------------------------
+# Kubernetes accepts both, and whoever opens the address gets an error. Reported after SERVICE_AFTER_SECONDS, like a Service
+# without pods. A Service that is there but has no ready pod is one problem, its own or its app's (above): that one names the
+# addresses that lead to it.
+MAX_ROUTE_ISSUES = 100
+MAX_ADDRESSES = 20
+# The Gateway API is an add-on. In a cluster without it, the agent looks for it again after this long.
+ROUTE_KIND_RETRY_SECONDS = 600
+_ROUTE_KINDS = {
+    "Ingress": "ingresses.networking.k8s.io",
+    "HTTPRoute": "httproutes.gateway.networking.k8s.io",
+    "GRPCRoute": "grpcroutes.gateway.networking.k8s.io",
+}
+# lists: kind -> its routes as last read. missing: kind -> when the cluster last said that it doesn't know it. since: uid ->
+# when the route first pointed to something missing. uids: the routes of the last scan.
+_ROUTES: dict = {"lists": {}, "missing": {}, "since": {}, "uids": set()}
+# Annotations with which an Ingress controller answers by itself, so the Service named next to them may be a made-up one.
+_REDIRECTS = frozenset({"permanent-redirect", "temporal-redirect", "redirect-to", "request-redirect"})
+_SNIPPETS = frozenset({"server-snippet", "configuration-snippet"})
+
+
+def _address(host: object, path: object, *, other: bool = False) -> str:
+    """What somebody opens: shop.example.com/cart. A route without a host name answers for all of them."""
+    clean = re.sub(r"[^!-~]", "", str(path or "/"))[:80]
+    clean = clean if clean.startswith("/") else f"/{clean}"
+    return f"{host}{clean}" if host else f"{clean} (any {'other ' if other else ''}host name)"
+
+
+def _answers_by_itself(annotations: dict) -> bool:
+    for key, value in annotations.items():
+        name = str(key).rpartition("/")[2]
+        if name in _REDIRECTS or (name in _SNIPPETS and re.search(r"\b(return|rewrite|proxy_pass)\b", str(value))):
+            return True
+    return False
+
+
+def _ingress_backends(spec: dict) -> list[dict]:
+    rules = spec.get("rules") or []
+    asked = [
+        (_address(rule.get("host"), path.get("path")), path.get("backend"))
+        for rule in rules for path in (rule.get("http") or {}).get("paths") or []
+    ]
+    asked.append((_address("", "/", other=bool(rules)), spec.get("defaultBackend")))
+    found = []
+    for address, backend in asked:
+        service = (backend or {}).get("service") or {}
+        port = service.get("port") or {}
+        # "use-annotation": an AWS load balancer's action; what is in the place of the Service is the action's name.
+        if service.get("name") and port.get("name") != "use-annotation":
+            found.append({"name": str(service["name"]), "port": port.get("number") or port.get("name"), "addresses": [address]})
+    return found
+
+
+def _gateway_backends(spec: dict) -> list[dict]:
+    parents = spec.get("parentRefs") or []
+    # A route of a service mesh is for the calls to a Service inside the cluster: nobody opens an address.
+    inside = bool(parents) and all(p.get("kind") == "Service" for p in parents)
+    found = []
+    for rule in spec.get("rules") or []:
+        # A weight of 0 gets no requests. Backends of another kind aren't Services (a cloud's own, for example).
+        used = [b for b in rule.get("backendRefs") or [] if b.get("weight", 1) != 0]
+        if any(f.get("type") == "RequestRedirect" for f in rule.get("filters") or []):
+            continue
+        paths = []
+        for match in rule.get("matches") or [{}]:
+            method = match.get("method")  # a name in an HTTPRoute, the called function in a GRPCRoute
+            called = "/".join(filter(None, (method.get("service"), method.get("method")))) if isinstance(method, dict) else ""
+            path = called or (match.get("path") or {}).get("value")
+            if path not in paths:
+                paths.append(path)
+        addresses = [] if inside else [_address(host, path) for host in spec.get("hostnames") or [""] for path in paths]
+        for backend in used:
+            if (backend.get("group") or "") == "" and (backend.get("kind") or "Service") == "Service":
+                found.append({
+                    "name": str(backend.get("name") or ""), "namespace": backend.get("namespace"), "port": backend.get("port"),
+                    "addresses": addresses, "shared": len(used) > 1,
+                })
+    return found
+
+
+def _slim_route(kind: str, item: dict) -> dict | None:
+    """What the agent uses of an Ingress or route; None for one that is being deleted or answers without a Service."""
+    meta, spec = item.get("metadata") or {}, item.get("spec") or {}
+    if meta.get("deletionTimestamp") or (kind == "Ingress" and _answers_by_itself(meta.get("annotations") or {})):
+        return None
+    ns = str(meta.get("namespace") or "default")
+    backends = _ingress_backends(spec) if kind == "Ingress" else _gateway_backends(spec)
+    return {
+        "kind": kind,
+        "name": str(meta.get("name") or ""),
+        "namespace": ns,
+        "uid": str(meta.get("uid") or ""),
+        "created": str(meta.get("creationTimestamp") or ""),
+        "backends": [{**b, "namespace": str(b.get("namespace") or ns)} for b in backends],
+    }
+
+
+def read_routes() -> tuple[list[dict], list[str]]:
+    """The cluster's Ingresses and Gateway API routes, and what of them can't be checked, in words.
+
+    When kubectl fails, those of the last scan."""
+    lists, missing = _ROUTES["lists"], _ROUTES["missing"]
+    denied, failed = [], []
+    for kind, resource in _ROUTE_KINDS.items():
+        if kind in missing and time.monotonic() - missing[kind] < ROUTE_KIND_RETRY_SECONDS:
+            continue
+        try:
+            lists[kind] = [r for r in (_slim_route(kind, i) for i in run_kubectl_json(["get", resource, "-A"])["items"]) if r]
+            missing.pop(kind, None)
+        except ClusterUnreadable as exc:
+            said = str(exc).lower()
+            if "doesn't have a resource type" in said or "could not find the requested resource" in said:
+                missing[kind] = time.monotonic()
+                lists.pop(kind, None)
+            elif "forbidden" in said:
+                lists.pop(kind, None)
+                denied.append(kind)
+            else:
+                logger.warning("%s. They are checked as the last scan saw them.", exc)
+                if kind not in lists:
+                    failed.append(kind)
+    notes = []
+    for kinds, why in (
+        (denied, "the agent isn't allowed to read them. Upgrade its Helm release to this version's chart, or let its service account list them."),
+        (failed, "kubectl couldn't read them. The agent's log says why."),
+    ):
+        if kinds:
+            plural = [f"{k}{'es' if k == 'Ingress' else 's'}" for k in kinds]
+            named = plural[0] if len(plural) == 1 else f"{', '.join(plural[:-1])} and {plural[-1]}"
+            notes.append(f"{named} that point to a missing Service: {why}")
+    return [r for kind in _ROUTE_KINDS for r in lists.get(kind, [])], notes
+
+
+def _ports_in_words(service: dict) -> str:
+    ports = ", ".join(f"{p['port']} ({p['name']})" if p["name"] else str(p["port"]) for p in service["ports"])
+    return f"It has {ports}." if ports else "It has no ports."
+
+
+def _similar(route: dict, backend: dict, services: dict[tuple[str, str], dict]) -> str:
+    """The Service that was probably meant: one of this name elsewhere, or one of almost this name here."""
+    elsewhere = sorted(ns for ns, name in services if name == backend["name"])
+    if elsewhere:
+        why = "an Ingress only reaches those of its own namespace" if route["kind"] == "Ingress" else "the route has to name that namespace"
+        return f" A Service of that name is in namespace {elsewhere[0]}, but {why}."
+    close = difflib.get_close_matches(backend["name"], [name for ns, name in services if ns == backend["namespace"]], 1, 0.8)
+    return f" There is a Service {close[0]}." if close else ""
+
+
+def _dead_end(route: dict, backends: list[dict], why: str, services: dict[tuple[str, str], dict]) -> str:
+    """One sentence for the `backends` of a route that are the same Service and port."""
+    first = backends[0]
+    addresses = list(dict.fromkeys(a for b in backends for a in b["addresses"]))
+    named = ", ".join(addresses[:3]) + (f" and {len(addresses) - 3} more" if len(addresses) > 3 else "")
+    where = f"Service {first['name']}" + (f" in namespace {first['namespace']}" if first["namespace"] != route["namespace"] else "")
+    target = f"port {first['port']} of {where}, which has no such port" if why == "port" else f"{where}, which doesn't exist"
+    if not addresses:
+        text = f"It sends requests to {target}."
+    elif all(b.get("shared") for b in backends):
+        text = f"Part of the requests to {named} go to {target}."
+    else:
+        text = f"{named} {'leads' if len(addresses) == 1 else 'lead'} to {target}."
+    return f"{text} {_ports_in_words(services[(first['namespace'], first['name'])])}" if why == "port" else text + _similar(route, first, services)
+
+
+def collect_route_issues(
+    routes: list[dict], services: dict[tuple[str, str], dict],
+) -> tuple[list[dict], dict[tuple[str, str], list[tuple[int, str]]], list[str]]:
+    """One issue for each route that points to a missing Service or port; (port, address) of what leads to each Service, by
+    (namespace, Service); and the Ingresses whose port can't be judged."""
+    since, before, now = _ROUTES["since"], _ROUTES["uids"], time.time()
+    issues: list[dict] = []
+    leads: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    unsure: list[str] = []
+    broken = set()
+    for route in routes:
+        dead: dict[tuple, list[dict]] = {}
+        fine = set()
+        for backend in route["backends"]:
+            key, port = (backend["namespace"], backend["name"]), backend["port"]
+            service = services.get(key)
+            why = ""
+            if service is None:
+                why = "service"
+            elif not service["external"] and port is not None:
+                used = [p["port"] for p in service["ports"] if port in (p["port"], p["name"])]
+                leads.setdefault(key, []).extend((number, address) for number in used for address in backend["addresses"])
+                if not used and route["kind"] == "Ingress" and any(str(p["target"]) == str(port) for p in service["ports"]):
+                    unsure.append(f"{route['namespace']}/{route['name']}")
+                elif not used:
+                    why = "port"
+            if not why:
+                fine.update(backend["addresses"])
+                continue
+            dead.setdefault((why, *key, port if why == "port" else None), []).append(backend)
+        if not dead:
+            continue
+        uid = route["uid"]
+        broken.add(uid)
+        # As for Services: one that no earlier scan saw has been like this since it was created, as far as anybody knows.
+        since.setdefault(uid, now if uid in before else now - _seconds_since(route["created"]))
+        if now - since[uid] < service_after_seconds() or len(issues) >= MAX_ROUTE_ISSUES:
+            continue
+        parts = [_dead_end(route, backends, why, services) for (why, *_rest), backends in dead.items()]
+        message = " ".join(parts[:3]) + (f" {len(parts) - 3} more like this." if len(parts) > 3 else "")
+        if fine - {a for backends in dead.values() for b in backends for a in b["addresses"]}:
+            message += " The other addresses aren't affected."
+        reason = next(iter(dead))[0]
+        issues.append({
+            "pod_name": route["name"],
+            "namespace": route["namespace"],
+            "status": f"{route['kind']}WithoutService",
+            "restart_count": 0,
+            "message": message,
+            "last_reason": "its Service has no such port" if reason == "port" else "its Service doesn't exist",
+            "owner_kind": route["kind"],
+            "owner_name": route["name"],
+            "route": {"reason": reason},
+        })
+    for uid in [u for u in since if u not in broken]:
+        del since[uid]
+    _ROUTES["uids"] = {r["uid"] for r in routes}
+    return issues, leads, sorted(set(unsure))
+
+
+def name_addresses(issue: dict, services: list[str], leads: dict[tuple[str, str], list[tuple[int, str]]]) -> None:
+    """Adds the addresses that lead to these Services, which have no ready pod because of this issue."""
+    dead = (issue.get("service") or {}).get("ports")  # only these ports of it lead nowhere
+    found = [a for name in services for port, a in leads.get((issue["namespace"], name), []) if dead is None or port in dead]
+    if found:
+        issue["addresses"] = [redact_sensitive_strings(a) for a in dict.fromkeys(found)][:MAX_ADDRESSES]
+
+
+def route_ports_not_checked(unsure: list[str]) -> list[str]:
+    if not unsure:
+        return []
+    named = ", ".join(unsure[:3]) + (", …" if len(unsure) > 3 else "")
+    one = len(unsure) == 1
+    return [
+        f"Whether {'an Ingress reaches its Service' if one else f'{len(unsure)} Ingresses reach their Services'} ({named}): {'it names' if one else 'they name'} "
+        "the port the app listens on (targetPort) instead of the Service's own. ingress-nginx accepts that, other controllers may not."
     ]
 
 
@@ -2451,15 +2717,29 @@ def collect_cluster_telemetry(cluster_name: str):
     not_pods = collect_job_issues(jobs or [], cron_successes, pods_list) + volume_issues
     services, services_not_checked = read_services()
     service_issues, cut_off, ports_unknown = collect_service_issues(services or [], pods_list, lost_nodes, seen_pods)
+    # Without the Services nothing can be said about what points to them: the note on the Services says so.
+    routes, routes_not_checked = read_routes() if services is not None else ([], [])
+    route_issues, leads, route_ports_unknown = collect_route_issues(routes, _SERVICES.get("all") or {})
     for issue in issues:
         if names := cut_off.get((issue["namespace"], issue["pod_name"])):
             issue["services"] = names[:20]
-    # Issues are told apart by namespace and name: a pod with the same name comes first, and a Service last.
+            name_addresses(issue, names, leads)
+    for issue in service_issues:
+        name_addresses(issue, [issue["pod_name"]], leads)
+    # Issues are told apart by namespace and name: a pod with the same name comes first, then jobs and
+    # volumes, then a Service. An Ingress often has the name of its Service: what is wrong with it is then said there.
     issues += [i for i in not_pods if (i["namespace"], i["pod_name"]) not in seen_pods]
-    taken = {(i["namespace"], i["pod_name"]) for i in issues}
+    taken = {(i["namespace"], i["pod_name"]): i for i in issues}
     issues += [i for i in service_issues if (i["namespace"], i["pod_name"]) not in taken]
+    taken.update({(i["namespace"], i["pod_name"]): i for i in reversed(issues)})
+    for issue in route_issues:
+        first = taken.setdefault((issue["namespace"], issue["pod_name"]), issue)
+        if first is issue:
+            issues.append(issue)
+        else:
+            first["also"] = " ".join(filter(None, (first.get("also"), f"{issue['owner_kind']} {issue['pod_name']} has a problem too: {issue['message']}")))
     for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
-        _mask_fields(issue, ("message", "last_reason"))
+        _mask_fields(issue, ("message", "last_reason", "also"))
     add_kept_versions(deployments, issues)
     pvcs = collect_pvc_claims(pods_list, claims or [])
     configmaps = collect_configmap_hashes(referenced_cms)
@@ -2488,7 +2768,8 @@ def collect_cluster_telemetry(cluster_name: str):
         "security_findings": most_severe_findings(security_findings),
         "trivy_operator": trivy_operator,
         # What this agent looks for but can't see in this cluster, in words: silence would read as "no problem".
-        "not_checked": [why for why in (jobs_not_checked, services_not_checked) if why] + volumes_unknown + ports_not_checked(ports_unknown),
+        "not_checked": [why for why in (jobs_not_checked, services_not_checked) if why] + routes_not_checked + volumes_unknown
+        + ports_not_checked(ports_unknown) + route_ports_not_checked(route_ports_unknown),
         "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }

@@ -334,6 +334,14 @@ The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a
 - **What it can't tell:** whether anything listens on a port given as a number. Kubernetes accepts any number. When the number isn't among the ports that the app's pods list, the cluster's window says so under *Not checked in this cluster*.
 - **New read permission**, in the agent's chart from this version on, in every profile: `services`. A cluster with an older chart says that Services aren't checked. Clusters connected with a kubeconfig don't report them.
 
+**An Ingress or a Gateway API route that points to a Service or port that doesn't exist is reported as well** (agent 1.27.0+). Kubernetes accepts it, and whoever opens the address gets an error. ZELQORA reports it after the same 5 minutes, names the address and, when there is one of almost the same name, the Service that was probably meant. It proposes no fix.
+
+- **A Service that is there but has no ready pod** is one incident, the Service's or its crashed app's. It names the web addresses that lead to it.
+- **What is checked:** Ingress, and HTTPRoute and GRPCRoute of the Gateway API when the cluster has it. Not checked: routes of other programs (Istio's VirtualService, Traefik's IngressRoute, OpenShift's Route), TCP, UDP and TLS routes, and whether a route may use a Service in another namespace (ReferenceGrant).
+- **Not a problem:** a redirect that the Ingress controller answers itself, an action of the AWS load balancer controller, a route with weight 0, and a route to an app scaled to zero.
+- **What it can't tell:** whether an Ingress works that names the app's own port (`targetPort`) instead of the Service's. ingress-nginx accepts that, other controllers may not. The cluster's window says so under *Not checked in this cluster*.
+- **New read permissions**, in the agent's chart from this version on, in every profile: `ingresses`, `httproutes` and `grpcroutes`. A cluster with an older chart says what isn't checked.
+
 **It can lower a CPU or memory request that no node can satisfy, once somebody approved it** (agent 1.21.0+). A pod that asks for more than any node has waits forever, and Kubernetes only says that no node is available. ZELQORA says how much it asks for and how much the largest node it may run on has.
 
 - **The new number comes from a measurement**, never from a guess. While copies of the app work, for example those of the version before, the agent remembers the most that each container used in the last 12 to 24 hours. It proposes what those copies ask for; or half as much again as the most they used, when that is more. Copies that ask for nothing count as 100m CPU and 128 MiB. Limits stay as they are.

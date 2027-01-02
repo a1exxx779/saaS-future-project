@@ -299,6 +299,12 @@ jobs:
           expect yes list cronjobs.batch --all-namespaces
           expect yes list storageclasses.storage.k8s.io
           expect yes get nodes --subresource=stats
+          expect yes list services --all-namespaces
+          expect yes list ingresses.networking.k8s.io --all-namespaces
+          expect yes list httproutes.gateway.networking.k8s.io --all-namespaces
+          expect yes list grpcroutes.gateway.networking.k8s.io --all-namespaces
+          expect no patch ingresses.networking.k8s.io --all-namespaces
+          expect no list secrets --all-namespaces
           # nodes/proxy would also let it run commands in every container of a node.
           expect no get nodes --subresource=proxy
           expect no create nodes --subresource=proxy
@@ -390,6 +396,14 @@ jobs:
           # KinD's kubelets sign their own certificates. Only for this test cluster.
           kubectl patch deployment metrics-server -n kube-system --type=json \
             -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+
+      - name: Install the Gateway API's Definitions
+        # For the routes that point to a missing Service. Only the definitions: no gateway runs here. A fixed release.
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gateway-api.yaml" https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+          echo "cf9ea2a1d53aec68bacc6cc47985cdd8143b6fb217ef6e6944693555acb67f54  $RUNNER_TEMP/gateway-api.yaml" | sha256sum -c -
+          kubectl apply --server-side -f "$RUNNER_TEMP/gateway-api.yaml"
+          kubectl wait --for=condition=Established crd/httproutes.gateway.networking.k8s.io crd/grpcroutes.gateway.networking.k8s.io --timeout=60s
 
       - name: Create the Broken Self-Heal Workloads
         # Created before the backend and the agent start, so their crashes and out-of-memory kills (and the image

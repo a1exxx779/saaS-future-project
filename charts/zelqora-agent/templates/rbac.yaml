@@ -27,6 +27,13 @@ rules:
   - apiGroups: [""]
     resources: ["services"]
     verbs: ["get", "list"]
+  # Ingresses and Gateway API routes that point to a missing Service or port. Without the Gateway API the second does nothing.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes", "grpcroutes"]
+    verbs: ["get", "list"]
   # Failed jobs, and the last successful run of each CronJob
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]

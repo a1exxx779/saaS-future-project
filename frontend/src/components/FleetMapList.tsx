@@ -66,7 +66,7 @@ export function ContentsList({ contents }: { contents: ClusterContents }) {
         ))}
       </Part>
       {contents.others.length > 0 && (
-        <Part title="Jobs, volumes and Services with a problem" columns={['Name', 'Kind', 'State', 'Namespace']} none="">
+        <Part title="Jobs, volumes, Services and routes with a problem" columns={['Name', 'Kind', 'State', 'Namespace']} none="">
           {contents.others.map((o) => (
             <tr key={`${o.namespace}/${o.kind}/${o.name}`}>
               <td className="zq-cell-name zq-cell-long">{o.name}</td>

@@ -11,7 +11,7 @@ from typing import Any, Optional
 from app.agent.push_agent import redact_sensitive_strings
 
 # The parts of a pod issue that quote what a container or Kubernetes wrote.
-_ISSUE_TEXTS = ("message", "last_reason", "log_tail")
+_ISSUE_TEXTS = ("message", "last_reason", "log_tail", "also")
 
 
 def mask_text(text: Optional[str]) -> Optional[str]:

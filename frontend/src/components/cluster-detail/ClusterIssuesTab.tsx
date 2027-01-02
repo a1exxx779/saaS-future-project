@@ -321,7 +321,7 @@ export function ClusterIssuesTab({
           {stale ? <Clock size={32} aria-hidden="true" /> : <CheckCircle2 size={32} aria-hidden="true" />}
           <strong>{stale ? 'What is failing now isn’t known' : 'Nothing is failing'}</strong>
           <p>
-            The last report shows no failing pod, no failed job, no volume that is almost full and no Service without pods.
+            The last report shows no failing pod, no failed job, no volume that is almost full, no Service without pods and no route to a missing Service.
             {stale && ' The cluster stopped reporting after it.'}
           </p>
           {all.length > 0 && (

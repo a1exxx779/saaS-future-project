@@ -23,10 +23,13 @@ const WORDS: Record<string, string> = {
   CronJobFailed: 'Scheduled job failed',
   VolumeAlmostFull: 'Volume almost full',
   ServiceWithoutPods: 'Service leads to no ready pod',
+  IngressWithoutService: 'Ingress points to a missing Service or port',
+  HTTPRouteWithoutService: 'Route points to a missing Service or port',
+  GRPCRouteWithoutService: 'Route points to a missing Service or port',
 };
 
 /** These say the same as their term, so it adds nothing. */
-const SAME = ['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods'];
+const SAME = ['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods', 'IngressWithoutService', 'HTTPRouteWithoutService', 'GRPCRouteWithoutService'];
 
 /** The statuses somebody may mean who types these words: what the pages show has to be found by searching for it. */
 export function statusesFor(text: string): string[] {

@@ -24,7 +24,7 @@ unreadyAfterSeconds: ""
 # Seconds an init container may run before its app is reported as unable to start (900 when empty). Raise it when yours do
 # longer work, such as moving data.
 initAfterSeconds: ""
-# Seconds a Service may lead to no ready pod before it is reported (300 when empty).
+# Seconds a Service may lead to no ready pod, or an Ingress or route to a missing Service, before it is reported (300 when empty).
 serviceAfterSeconds: ""
 # How full a volume may get, in percent, before it is reported (90 when empty; 50 to 99).
 volumeFullPercent: ""
@@ -37,8 +37,8 @@ actionSigningPublicKey: ""
 # image.digest is set.
 
 rbac:
-  # What the agent may change. It reads pods, workloads, Services, jobs, events, metrics and how full volumes are,
-  # in every namespace, in all profiles.
+  # What the agent may change. It reads pods, workloads, Services, Ingresses, Gateway API routes, jobs, events, metrics
+  # and how full volumes are, in every namespace, in all profiles.
   #   "readonly" (default, safest): changes nothing; self-heal requests for this cluster are refused.
   #   "remediation": may fix in every namespace (pod delete/patch, workload patch/update for restart,
   #                  resource changes and rollout undo, new jobs to run a failed one again, and storage
