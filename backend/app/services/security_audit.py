@@ -182,7 +182,7 @@ def run_cluster_security_audit(clusters: list) -> dict:
             ns = _issue_field(issue, "namespace", "default")
             issue_status = _issue_field(issue, "status", "Warning")
             if issue_status in NOT_PODS:
-                continue  # a failed job or a full disk says nothing about security
+                continue  # a failed job, a full disk or a Service without pods says nothing about security
             findings.append({
                 "id": f"sec-{idx + 1:02d}-{i_idx + 1:02d}",
                 "severity": "HIGH" if issue_status in ["CrashLoopBackOff", "OOMKilled"] else "MEDIUM",

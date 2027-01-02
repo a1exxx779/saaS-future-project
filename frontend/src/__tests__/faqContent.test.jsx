@@ -75,6 +75,7 @@ describe('FAQ answers match the code', () => {
     expect(text('first-report')).toContain(`isn’t ready counts after ${minutes('UNREADY_AFTER_SECONDS')} minutes`);
     expect(text('first-report')).toContain(`ready before counts after ${minutes('LOST_READY_SECONDS')}`);
     expect(text('first-report')).toContain(`hasn’t finished counts after ${minutes('INIT_AFTER_SECONDS')}.`);
+    expect(text('first-report')).toContain(`no ready pod counts after ${minutes('SERVICE_AFTER_SECONDS')}.`);
     expect(text('first-report')).toContain(`every ${number(chart, /pollInterval: "(\d+)"/)} seconds with Helm, every ${number(agent, /"SCAN_INTERVAL", "(\d+)"/)} as a script`);
     // The same numbers in the app.
     const waits = `can’t start after ${minutes('PENDING_GRACE_SECONDS')} minutes, a new one that isn’t ready after ${minutes('UNREADY_AFTER_SECONDS')}`;

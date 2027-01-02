@@ -29,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.25.0"
+AGENT_VERSION = "1.26.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1791,6 +1791,304 @@ def detect_cloud_provider(nodes: list[dict]) -> str | None:
     return found.most_common(1)[0][0] if found else None
 
 
+# --- Services that lead to no ready pod (agent 1.26.0) ----------------------------------------------------------------
+# A Service hands its callers on to the ready pods that have its labels. When there are none nobody gets an answer, and
+# Kubernetes doesn't call that an error. Reported after this long, so an update or a new app doesn't count.
+SERVICE_AFTER_SECONDS = 300
+MAX_SERVICE_ISSUES = 100
+# Namespaces whose apps are read in one scan, to see whether a Service without pods is meant to have some. In turns.
+MAX_SERVICE_NAMESPACES = 10
+# list: the Services of the last scan that could read them. since: uid -> when it was first without pods. apps: namespace ->
+# (when they were read, its apps).
+_SERVICES: dict = {"list": None, "since": {}, "uids": set(), "apps": {}}
+
+
+def service_after_seconds() -> int:
+    """SERVICE_AFTER_SECONDS from the environment, else the 5 minute default."""
+    return _whole_number_from_env("SERVICE_AFTER_SECONDS", SERVICE_AFTER_SECONDS, 30, 24 * 3600)
+
+
+def _labels(item: dict) -> dict[str, str]:
+    return {str(k): str(v) for k, v in ((item.get("metadata") or {}).get("labels") or {}).items()}
+
+
+def _slim_service(item: dict) -> dict | None:
+    """What the agent uses of a Service; None for one that isn't meant to choose pods, or is being deleted."""
+    meta, spec = item.get("metadata") or {}, item.get("spec") or {}
+    selector = spec.get("selector")
+    if spec.get("type") == "ExternalName" or not isinstance(selector, dict) or not selector or meta.get("deletionTimestamp"):
+        return None
+    return {
+        "name": str(meta.get("name") or ""),
+        "namespace": str(meta.get("namespace") or "default"),
+        "uid": str(meta.get("uid") or ""),
+        "created": str(meta.get("creationTimestamp") or ""),
+        "selector": {str(k): str(v) for k, v in selector.items()},
+        "headless": spec.get("clusterIP") == "None",
+        "not_ready_too": bool(spec.get("publishNotReadyAddresses")),
+        "managed": bool(meta.get("ownerReferences")),
+        "ports": [
+            {"port": p.get("port"), "target": p.get("targetPort") or p.get("port"), "protocol": str(p.get("protocol") or "TCP")}
+            for p in spec.get("ports") or []
+        ],
+    }
+
+
+def read_services() -> tuple[list[dict] | None, str]:
+    """The cluster's Services that choose pods, and why they can't be checked ("" when they can).
+
+    When kubectl fails, those of the last scan; None when the agent may not list them (a Helm release from before 1.26)."""
+    try:
+        _SERVICES["list"] = [s for s in map(_slim_service, run_kubectl_json(["get", "services", "-A"])["items"]) if s]
+    except ClusterUnreadable as exc:
+        if "forbidden" in str(exc).lower():
+            _SERVICES.update(list=None, since={}, uids=set(), apps={})
+            return None, (
+                "Services that lead to no ready pod: the agent isn't allowed to read Services. Upgrade its Helm release to this "
+                "version's chart, or let its service account list services."
+            )
+        logger.warning("%s. Services are checked as the last scan saw them.", exc)
+    return _SERVICES["list"], ""
+
+
+def _slim_app(item: dict) -> dict | None:
+    """An app that creates pods: their labels, how many it should have, and why Kubernetes can't create them. None for an
+    old version of a Deployment."""
+    kind, spec, status = item.get("kind"), item.get("spec") or {}, item.get("status") or {}
+    if kind == "ReplicaSet" and (_controller_of(item) or ("", ""))[0] == "Deployment":
+        return None
+    copies = status.get("desiredNumberScheduled") if kind == "DaemonSet" else spec.get("replicas", 1)
+    refused = next((c for c in status.get("conditions") or [] if c.get("type") == "ReplicaFailure" and c.get("status") == "True"), {})
+    return {
+        "kind": str(kind),
+        "name": str((item.get("metadata") or {}).get("name") or ""),
+        "labels": _labels(spec.get("template") or {}),
+        "copies": int(copies or 0),
+        "refused": str(refused.get("message") or ""),
+    }
+
+
+def _read_apps(namespaces: set[str]) -> dict[str, list[dict]]:
+    """The apps of these namespaces. Those not read in this scan are as an earlier one saw them, or missing."""
+    known: dict[str, tuple[float, list[dict]]] = _SERVICES["apps"]
+    for ns in [n for n in known if n not in namespaces]:
+        del known[ns]
+    for ns in sorted(namespaces, key=lambda n: (known[n][0] if n in known else -1.0, n))[:MAX_SERVICE_NAMESPACES]:
+        try:
+            items = run_kubectl_json(["get", "deployments,statefulsets,daemonsets,replicasets", "-n", ns])["items"]
+        except ClusterUnreadable as exc:
+            logger.warning("%s. Services without pods are checked with what was known before.", exc)
+            break
+        known[ns] = (time.monotonic(), [a for a in map(_slim_app, items) if a])
+    return {ns: apps for ns, (_at, apps) in known.items()}
+
+
+def _has(labels: dict[str, str], selector: dict[str, str]) -> bool:
+    return all(labels.get(k) == v for k, v in selector.items())
+
+
+def _gets_traffic(pod: dict, service: dict) -> bool:
+    return service["not_ready_too"] or ((pod.get("status") or {}).get("phase") == "Running" and _condition(pod, "Ready").get("status") == "True")
+
+
+def _ports_of(pods: list[dict]) -> dict[tuple[str, str], int]:
+    """(name, protocol) -> number of the ports these pods' containers list. A port without a name has its number as name."""
+    found = {}
+    for pod in pods:
+        spec, sidecars = pod.get("spec") or {}, _sidecars(pod)
+        for c in (spec.get("containers") or []) + [i for i in spec.get("initContainers") or [] if str(i.get("name")) in sidecars]:
+            for p in c.get("ports") or []:
+                number = p.get("containerPort")
+                found[(str(p.get("name") or number), str(p.get("protocol") or "TCP"))] = number
+    return found
+
+
+def _set_while_running(selector: dict[str, str], pods: list[dict], apps: list[dict]) -> bool:
+    """Whether the Service looks for a label that isn't in the app's definition but is set on its running pods, such as the
+    replica of a database or one copy of a StatefulSet. No pod having it can be normal: a database with a single copy."""
+    templates = {(a["kind"], a["name"]): a["labels"] for a in apps}
+    for key in selector:
+        others = {k: v for k, v in selector.items() if k != key}
+        for pod in pods:
+            labels = _labels(pod)
+            if key not in labels or not _has(labels, others):
+                continue
+            owner = _pod_owner(pod.get("metadata") or {})
+            template = templates.get((owner["owner_kind"], owner["owner_name"]))
+            # Created by another program (an operator): which labels it gives its pods, and when, isn't known.
+            if key not in template if template is not None else bool(others and owner["owner_kind"]):
+                return True
+    return False
+
+
+def _in_words(labels: dict[str, str]) -> str:
+    return ", ".join(f"{k}={v}" for k, v in labels.items())
+
+
+def _no_pod(service: dict, apps: list[dict]) -> tuple[str, str, str, dict] | None:
+    """(reason, in short, message, facts) for a Service whose labels no pod has; None when that is on purpose."""
+    selector = service["selector"]
+    meant = [a for a in apps if _has(a["labels"], selector)]
+    short_of = next((a for a in meant if a["copies"]), None)
+    if meant and not short_of:
+        return None  # scaled to zero
+    if short_of:
+        what = f"{short_of['kind']} {short_of['name']} should run {short_of['copies']} {'pod' if short_of['copies'] == 1 else 'pods'}"
+        why = f": {short_of['refused'].rstrip('.')}" if short_of["refused"] else ""
+        facts = {"app": f"{short_of['kind'].lower()}/{short_of['name']}"}
+        return "not_created", "its pods weren't created", f"{what}, but Kubernetes hasn't created any{why}.", facts
+    message = f"No pod has the labels it looks for: {_in_words(selector)}."
+    for app in apps:
+        differ = [k for k, v in selector.items() if app["labels"].get(k) != v]
+        # Named only when it is most likely the app that was meant: same name, or all labels but one.
+        if app["copies"] and (app["name"] == service["name"] or (len(differ) == 1 and len(selector) > 1)):
+            have = {k: app["labels"][k] for k in differ if k in app["labels"]}
+            lack = [k for k in differ if k not in have]
+            message += f" The pods of {app['kind']} {app['name']} have " + " and ".join(
+                ([_in_words(have)] if have else []) + ([f"no label {', '.join(lack)}"] if lack else [])
+            ) + "."
+            break
+    return "labels", "no pod has its labels", message, {}
+
+
+def _not_confirmed(pods: list[dict]) -> tuple[list[str], float] | None:
+    """(what is missing, seconds) for pods whose containers are all ready, while something outside has to confirm each pod
+    first (a readiness gate, set by a load balancer's controller for example). None when a pod isn't ready for another reason."""
+    gates: list[str] = []
+    ages = []
+    for pod in pods:
+        wanted = [str(g.get("conditionType")) for g in (pod.get("spec") or {}).get("readinessGates") or []]
+        missing = [g for g in wanted if _condition(pod, g).get("status") != "True"]
+        if not missing or _condition(pod, "ContainersReady").get("status") != "True":
+            return None
+        gates += [g for g in missing if g not in gates]
+        ages.append(_age(_condition(pod, "Ready").get("lastTransitionTime")) or 0.0)
+    return gates, min(ages)
+
+
+def _missing_ports(service: dict, dead: list[dict], ports: dict[tuple[str, str], int]) -> str:
+    """Kubernetes looks up a port given by name in the pod's containers, and leaves the pod out when it isn't there."""
+    sends = " and ".join(f"port {p['port']} to the {p['protocol']} port named \"{p['target']}\"" for p in dead)
+    have = ", ".join(f"{name} ({number} {protocol})" if name != str(number) else f"{number} {protocol}" for (name, protocol), number in ports.items())
+    message = f"It sends {sends}, and its pods have no such port. " + (f"They have {have}." if have else "They name no ports at all.")
+    return message if len(dead) == len(service["ports"]) else f"{message} Its other ports aren't affected."
+
+
+def collect_service_issues(
+    services: list[dict], pods: list[dict], lost_nodes: set, failing: set[tuple[str, str]],
+) -> tuple[list[dict], dict[tuple[str, str], list[str]], list[str]]:
+    """One issue for each Service that leads to no ready pod; the Services that are down because of a pod in `failing`, by
+    (namespace, pod); and the Services whose port can't be checked.
+
+    A crashed app is one problem: its Service is named with its pod's issue and gets none of its own."""
+    since, before, now = _SERVICES["since"], _SERVICES["uids"], time.time()
+    by_label: dict[tuple[str, str, str], list[dict]] = {(s["namespace"], k, v): [] for s in services for k, v in s["selector"].items()}
+    for pod in pods:
+        ns = str((pod.get("metadata") or {}).get("namespace") or "default")
+        for k, v in _labels(pod).items():
+            if (ns, k, v) in by_label:
+                by_label[(ns, k, v)].append(pod)
+
+    found: list[tuple[dict, tuple[str, str, str, dict]]] = []
+    without: list[dict] = []
+    cut_off: dict[tuple[str, str], list[str]] = {}
+    unsure: list[str] = []
+    broken = set()
+
+    def long_enough(service: dict) -> bool:
+        uid = service["uid"]
+        broken.add(uid)
+        # One that no earlier scan saw (it is new, or the agent just started) has been like this since it was created, as far
+        # as anybody knows. Otherwise each restart of the agent would close its incident and open it again.
+        since.setdefault(uid, now if uid in before else now - _seconds_since(service["created"]))
+        return now - since[uid] >= service_after_seconds()
+
+    for service in services:
+        ns, name, selector = service["namespace"], service["name"], service["selector"]
+        matching = [p for p in min((by_label[(ns, k, v)] for k, v in selector.items()), key=len) if _has(_labels(p), selector)]
+        if any(_of_a_job(p.get("metadata") or {}) or (p.get("status") or {}).get("phase") == "Succeeded" for p in matching):
+            continue  # work that ends: no pod is left when it is done
+        live = [
+            p for p in matching
+            if (p.get("status") or {}).get("phase") != "Failed" and not (p.get("metadata") or {}).get("deletionTimestamp")
+        ]
+        down = [key for p in matching if (key := (ns, str((p.get("metadata") or {}).get("name")))) in failing]
+        ready = [p for p in live if _gets_traffic(p, service)]
+        # Callers of a headless Service get the pods' addresses, not its ports.
+        ports = {} if service["headless"] else _ports_of(ready or live)
+        dead = [] if service["headless"] or not live else [
+            p for p in service["ports"] if isinstance(p["target"], str) and (p["target"], p["protocol"]) not in ports
+        ]
+        if dead and (ready or not down):
+            if long_enough(service):
+                found.append((service, ("port", "its pods don't have its port", _missing_ports(service, dead, ports), {})))
+        elif ready:
+            if ports and service["ports"] and not any(isinstance(p["target"], str) or p["target"] in ports.values() for p in service["ports"]):
+                unsure.append(f"{ns}/{name}")
+        elif down:
+            for key in down:
+                cut_off.setdefault(key, []).append(name)
+        elif live:
+            waits = None if any((p.get("spec") or {}).get("nodeName") in lost_nodes for p in live) else _not_confirmed(live)
+            if waits and waits[1] >= service_after_seconds():
+                found.append((service, (
+                    "not_ready", "its pods aren't ready",
+                    f"Its pods run, but Kubernetes waits for something else to confirm them: {', '.join(waits[0])}.", {},
+                )))
+        elif matching or service["managed"] or (service["headless"] and ns == "kube-system"):
+            # Its pods are being replaced; or an operator looks after it; or it is one of those that monitoring charts create
+            # for a control plane that the cloud provider runs elsewhere.
+            continue
+        elif long_enough(service):
+            without.append(service)
+
+    apps = _read_apps({s["namespace"] for s in without})
+    there: dict[str, list[dict]] = {ns: [] for ns in apps}
+    for pod in pods if apps else []:
+        ns = str((pod.get("metadata") or {}).get("namespace") or "default")
+        if ns in there:
+            there[ns].append(pod)
+    for service in without:
+        ns = service["namespace"]
+        if ns not in apps:
+            continue  # not read yet: the next scan
+        why = None if _set_while_running(service["selector"], there[ns], apps[ns]) else _no_pod(service, apps[ns])
+        if why:
+            found.append((service, why))
+        else:
+            since[service["uid"]] = now  # on purpose: looked at again after the same time
+    for uid in [u for u in since if u not in broken]:
+        del since[uid]
+    _SERVICES["uids"] = {s["uid"] for s in services}
+    issues = [
+        {
+            "pod_name": service["name"],
+            "namespace": service["namespace"],
+            "status": "ServiceWithoutPods",
+            "restart_count": 0,
+            "message": message,
+            "last_reason": short,
+            "owner_kind": "Service",
+            "owner_name": service["name"],
+            "service": {"reason": reason, **facts},
+        }
+        for service, (reason, short, message, facts) in found[:MAX_SERVICE_ISSUES]
+    ]
+    return issues, cut_off, sorted(unsure)
+
+
+def ports_not_checked(unsure: list[str]) -> list[str]:
+    """Kubernetes accepts any port number, also one where nothing listens, and doesn't say so."""
+    if not unsure:
+        return []
+    named = ", ".join(unsure[:3]) + (", …" if len(unsure) > 3 else "")
+    one = len(unsure) == 1
+    return [
+        f"Whether {'a Service reaches its app' if one else f'{len(unsure)} Services reach their apps'} ({named}): {'it sends' if one else 'they send'} "
+        "traffic to a port number that isn't among the ports the app's pods list. That can be right, and Kubernetes doesn't tell whether anything listens there."
+    ]
+
+
 def collect_cluster_telemetry(cluster_name: str):
     try:
         nodes_data = run_kubectl_json(["get", "nodes"])
@@ -2151,8 +2449,15 @@ def collect_cluster_telemetry(cluster_name: str):
     claims = list_claims()
     volume_issues, volumes_unknown = collect_volume_issues(claims, nodes_list, pods_list)
     not_pods = collect_job_issues(jobs or [], cron_successes, pods_list) + volume_issues
-    # Issues are told apart by namespace and name: a pod with the same name comes first.
+    services, services_not_checked = read_services()
+    service_issues, cut_off, ports_unknown = collect_service_issues(services or [], pods_list, lost_nodes, seen_pods)
+    for issue in issues:
+        if names := cut_off.get((issue["namespace"], issue["pod_name"])):
+            issue["services"] = names[:20]
+    # Issues are told apart by namespace and name: a pod with the same name comes first, and a Service last.
     issues += [i for i in not_pods if (i["namespace"], i["pod_name"]) not in seen_pods]
+    taken = {(i["namespace"], i["pod_name"]) for i in issues}
+    issues += [i for i in service_issues if (i["namespace"], i["pod_name"]) not in taken]
     for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
         _mask_fields(issue, ("message", "last_reason"))
     add_kept_versions(deployments, issues)
@@ -2183,7 +2488,7 @@ def collect_cluster_telemetry(cluster_name: str):
         "security_findings": most_severe_findings(security_findings),
         "trivy_operator": trivy_operator,
         # What this agent looks for but can't see in this cluster, in words: silence would read as "no problem".
-        "not_checked": ([jobs_not_checked] if jobs_not_checked else []) + volumes_unknown,
+        "not_checked": [why for why in (jobs_not_checked, services_not_checked) if why] + volumes_unknown + ports_not_checked(ports_unknown),
         "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }

@@ -20,8 +20,9 @@ from app.db.models import ClusterDB
 Owner = tuple[str, str]
 # The workloads a fix can change.
 FIXABLE_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet"})
-# Reported under their own name, not as a pod of theirs: failed jobs and almost full volumes (agent 1.19.0+).
-_THINGS = frozenset({"Job", "CronJob", "PersistentVolumeClaim"})
+# Reported under their own name, not as a pod of theirs: failed jobs and almost full volumes (agent 1.19.0+), and Services
+# without pods (1.26.0+).
+_THINGS = frozenset({"Job", "CronJob", "PersistentVolumeClaim", "Service"})
 _MAX_LENGTH = 253  # the longest name Kubernetes accepts
 
 
@@ -67,7 +68,7 @@ def reported_owner(cluster: Optional[ClusterDB], namespace: Optional[str], pod_n
 
 
 def _is_the_thing(name: str, owner: Optional[Owner]) -> bool:
-    """Whether `name` is the job or volume itself, not a pod of it."""
+    """Whether `name` is the job, volume or Service itself, not a pod of it."""
     return owner is not None and owner[0] in _THINGS and owner[1] == name
 
 

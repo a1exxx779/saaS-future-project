@@ -40,6 +40,7 @@ UNSCHEDULABLE = "unschedulable"
 STUCK_TERMINATING = "stuck_terminating"
 JOB_FAILED = "job_failed"
 VOLUME_FULL = "volume_full"
+SERVICE_WITHOUT_PODS = "service_without_pods"
 NODE_LOST = "node_lost"
 CLUSTER_UNREACHABLE = "cluster_unreachable"
 AGENT_REQUIRED = "agent_required"
@@ -183,6 +184,19 @@ def _plan(kind: str, problem: str, fix: str, command: str, action: Optional[str]
 
 def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     """Returns the fix plan for one issue (a PodIssue as a dict) given the cluster's reported deployments."""
+    plan = _plan_for(issue, deployments)
+    down = issue.get("services")  # agent 1.26.0+: the Services that have no ready pod because of this one
+    names = [n for n in down if _safe_names(n)] if isinstance(down, list) else []
+    if names:
+        named = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+        plan["problem"] = plan["problem"].rstrip() + ("" if plan["problem"].rstrip().endswith((".", "!", "?")) else ".") + (
+            f" Service {named} has no ready pod now, so its callers get no answer." if len(names) == 1
+            else f" Services {named} have no ready pod now, so their callers get no answer."
+        )
+    return plan
+
+
+def _plan_for(issue: dict, deployments: Iterable[Any]) -> dict[str, Any]:
     pod = str(issue.get("pod_name") or "")
     ns = str(issue.get("namespace") or "default")
     container = issue.get("container_name") or None
@@ -256,11 +270,13 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
             "kubectl get pods -n zelqora-system",
         )
 
-    # Not pods, but reported like them (agent 1.19.0+): `pod_name` is the job, the CronJob or the storage claim.
+    # Not pods, but reported like them (agent 1.19.0+): `pod_name` is the job, the CronJob, the storage claim or the Service.
     if status in ("jobfailed", "cronjobfailed"):
         return _job_plan(issue, pod, ns, scheduled=status == "cronjobfailed")
     if status == "volumealmostfull":
         return _volume_plan(issue, pod, ns)
+    if status == "servicewithoutpods":  # agent 1.26.0+
+        return _service_plan(issue, pod, ns)
 
     # Stuck deleting. Clearing finalizers skips the cleanup they guard (often storage), so it needs a person's OK.
     if status == "terminating" or "finalizer" in all_text:
@@ -541,7 +557,7 @@ def _bad_config_plan(message: str, c_label: str, describe: str, undo: Optional[C
 
 
 def _facts(issue: dict, name: str) -> dict:
-    """What the agent says about the job or the volume. The report isn't checked beyond its form, so neither is this."""
+    """What the agent says about the job, the volume or the Service. The report isn't checked beyond its form, so neither is this."""
     facts = issue.get(name)
     return facts if isinstance(facts, dict) else {}
 
@@ -591,6 +607,35 @@ def _job_plan(issue: dict, name: str, ns: str, *, scheduled: bool) -> dict[str, 
         if _safe_names(run):
             command = f"kubectl logs job/{run} -n {ns}" if issue.get("log_tail") else f"kubectl describe job {run} -n {ns}"
     return _plan(JOB_FAILED, problem, fix, command)
+
+
+def _service_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
+    """What to look at for a Service that leads to no ready pod. There is no fix to run: which side is wrong only its owner knows."""
+    facts = _facts(issue, "service")
+    reason = facts.get("reason")
+    command = f"kubectl describe service {name} -n {ns}" if _safe_names(name, ns) else "kubectl get services -A"
+    what = f"Service {name} leads to no ready pod, so its callers get no answer."
+    if reason == "labels":
+        fix = (
+            "Make the labels the same on both sides: those the Service looks for (its selector), and those of the app's pods. If the "
+            "app was removed on purpose, delete the Service too."
+        )
+    elif reason == "not_created":
+        fix = "Look at why Kubernetes doesn't create the pods. Often the namespace has used up its quota, or a rule of the cluster refuses them."
+        app = str(facts.get("app") or "").split("/")
+        if len(app) == 2 and _safe_names(*app, ns):
+            command = f"kubectl describe {app[0]} {app[1]} -n {ns}"
+    elif reason == "not_ready":
+        fix = "Check that the program that has to confirm the pods runs, often the controller of a load balancer. The app itself works: a restart doesn't help."
+    elif reason == "port":
+        what = f"Service {name} sends its callers to a port that its pods don't have, so they get no answer there."
+        fix = "Use the same port name on both sides: as the Service's targetPort, and as the name of the port in the app's containers."
+    else:
+        fix = "Compare the labels and the port the Service looks for with those of the app's pods."
+    if reason in ("labels", "port"):
+        fix += " If a Helm chart or a Git repository sets them, change it there."
+    message = str(issue.get("message") or "").strip()
+    return _plan(SERVICE_WITHOUT_PODS, f"{what} {message}".strip(), fix, command)
 
 
 _RERUN = re.compile(r"-rerun-[0-9a-f]{8}$")
@@ -795,12 +840,13 @@ _FAILURE_FAMILIES = {
     "JobFailed": "job",
     "CronJobFailed": "job",
     "VolumeAlmostFull": "disk",
+    "ServiceWithoutPods": "service",
 }
 
 
 def failure_family(status: Optional[str]) -> str:
     """The kind of failure an issue status is: image, config, starting, not_ready, pending, terminating, job, disk,
-    or crash (anything else)."""
+    service, or crash (anything else)."""
     return _FAILURE_FAMILIES.get(status or "", "crash")
 
 

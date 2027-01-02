@@ -78,6 +78,10 @@ spec:
             - name: INIT_AFTER_SECONDS
               value: {{ .Values.initAfterSeconds | quote }}
             {{- end }}
+            {{- if .Values.serviceAfterSeconds }}
+            - name: SERVICE_AFTER_SECONDS
+              value: {{ .Values.serviceAfterSeconds | quote }}
+            {{- end }}
             {{- if .Values.volumeFullPercent }}
             - name: VOLUME_FULL_PERCENT
               value: {{ .Values.volumeFullPercent | quote }}

@@ -48,6 +48,10 @@ from app.services.workload_owner import owner_of, remember_owner
 
 logger = logging.getLogger("analysis_worker")
 
+# Problems no AI model is asked about. Why a Service leads to no pod is known exactly, and the cause can change while the
+# incident stays open.
+NOT_ASKED = NOT_FOR_THE_MODEL | {"ServiceWithoutPods"}
+
 _DIAGNOSIS_CACHE: dict[str, dict[str, Any]] = {}
 ANALYSIS_QUEUE_KEY = "zelqora:analysis:queue"
 DIAG_CACHE_PREFIX = "zelqora:diag:"
@@ -264,7 +268,7 @@ async def process_analysis_job(job: dict[str, Any], db: Optional[Session] = None
                         pod_name=p_name,
                     )
 
-            if not diag and p_status not in NOT_FOR_THE_MODEL and is_custom_ai_ready(org_id=org_id):
+            if not diag and p_status not in NOT_ASKED and is_custom_ai_ready(org_id=org_id):
                 try:
                     with step_span("AI diagnosis"):
                         diag = await call_custom_ai_copilot(

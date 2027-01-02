@@ -68,6 +68,7 @@ _ADDED = [
         "An app that can't start because an init container never finishes is reported, and one that was killed is only called "
         "out of memory when Kubernetes says so.",
     ),
+    ("1.26.0", "Services that lead to no ready pod are reported. The Helm chart of this version adds the read permission for it."),
 ]
 
 
