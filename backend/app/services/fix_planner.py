@@ -21,7 +21,7 @@ import math
 import re
 from typing import Any, Callable, Iterable, Optional
 
-from app.services.incidents import ROUTES
+from app.services.incidents import CERTIFICATES, ROUTES
 from app.services.restart_impact import assess_restart_impact, find_deployment
 from app.services.self_healing import compute_scaled_memory_limit, reported_mb
 from app.services.version_history import has_worked, kept_versions, new_and_never_worked, pod_version, rollback_change, rollback_target
@@ -43,6 +43,7 @@ JOB_FAILED = "job_failed"
 VOLUME_FULL = "volume_full"
 SERVICE_WITHOUT_PODS = "service_without_pods"
 ROUTE_WITHOUT_SERVICE = "route_without_service"
+CERTIFICATE_EXPIRES = "certificate_expires"
 NODE_LOST = "node_lost"
 CLUSTER_UNREACHABLE = "cluster_unreachable"
 AGENT_REQUIRED = "agent_required"
@@ -198,7 +199,9 @@ def plan_fix(issue: dict, deployments: Iterable[Any] = ()) -> dict[str, Any]:
     led = issue.get("addresses")  # agent 1.27.0+: what somebody opens to reach them, or the Service this is about
     addresses = [a for a in led if isinstance(a, str) and _ADDRESS.fullmatch(a)] if isinstance(led, list) else []
     if addresses:
-        more.append(f"The address {addresses[0]} leads there." if len(addresses) == 1 else f"The addresses {_first(addresses)} lead there.")
+        one = len(addresses) == 1
+        does = ("uses it" if one else "use it") if issue.get("status") in CERTIFICATES else "leads there" if one else "lead there"
+        more.append(f"The address{'' if one else 'es'} {addresses[0] if one else _first(addresses)} {does}.")
     if isinstance(issue.get("also"), str) and issue["also"].strip():
         more.append(issue["also"].strip()[:1000])
     if more:
@@ -299,6 +302,8 @@ def _plan_for(issue: dict, deployments: Iterable[Any]) -> dict[str, Any]:
         return _service_plan(issue, pod, ns)
     if status_raw in ROUTES:  # agent 1.27.0+
         return _route_plan(issue, pod, ns, status_raw)
+    if status_raw in CERTIFICATES:  # agent 1.28.0+
+        return _certificate_plan(issue, pod, ns, status_raw)
 
     # Stuck deleting. Clearing finalizers skips the cleanup they guard (often storage), so it needs a person's OK.
     if status == "terminating" or "finalizer" in all_text:
@@ -678,6 +683,45 @@ def _route_plan(issue: dict, name: str, ns: str, status: str) -> dict[str, Any]:
     )
 
 
+_CERTIFICATE_SAYS = {
+    "expired": "has expired, so browsers and other programs refuse it",
+    "expires": "expires soon. From then on browsers and other programs refuse it",
+    "not_renewed": "wasn't renewed in time. Once it expires, browsers and other programs refuse it",
+    "not_issued": "wasn't issued, so nothing can use it yet",
+    "not_ready": "isn't ready to be used",
+    "not_used": "was renewed, but the old one is still in use",
+}
+
+
+def _certificate_plan(issue: dict, name: str, ns: str, status: str) -> dict[str, Any]:
+    """What to look at for a certificate that expires: cert-manager's own, or the one that an Ingress or Gateway shows. No fix to
+    run: what stops a renewal is outside the cluster, or in settings that only their owner knows."""
+    kind, resource, reason = status.removesuffix("NotRenewed").removesuffix("CertificateExpires"), CERTIFICATES[status], _facts(issue, "certificate").get("reason")
+    says = _CERTIFICATE_SAYS.get(reason if isinstance(reason, str) else "", "expires soon or has expired")
+    if status == "CertificateNotRenewed":
+        what = f"Certificate {name} {says}."
+        fix = (
+            "Look at the events that the command shows: they say what cert-manager tried last. Often its issuer can't be reached, a "
+            "DNS name doesn't lead to this cluster, or a limit of the certificate authority is used up. Once that is put right, "
+            "cert-manager tries again by itself, at the latest after 32 hours. 'cmctl renew' makes it try at once."
+        )
+    elif reason == "not_used":
+        what = f"The certificate of {kind} {name} {says}."
+        fix = (
+            f"Look in the log of the program that answers for the {kind} (its controller): it should load the new certificate from the "
+            "Secret by itself. Restarting that program makes it read the Secret again."
+        )
+    else:
+        what = f"The certificate of {kind} {name} {says}."
+        fix = (
+            "Get a new certificate and put it in the Secret. If a program does that for you, look there for why it didn't. ZELQORA "
+            "sees the new one within a few minutes."
+        )
+    command = f"kubectl describe {resource} {name} -n {ns}" if _safe_names(name, ns) else f"kubectl get {resource} -A"
+    message = str(issue.get("message") or "").strip()
+    return _plan(CERTIFICATE_EXPIRES, f"{what} {message}".strip(), fix, command)
+
+
 _RERUN = re.compile(r"-rerun-[0-9a-f]{8}$")
 
 
@@ -882,12 +926,13 @@ _FAILURE_FAMILIES = {
     "VolumeAlmostFull": "disk",
     "ServiceWithoutPods": "service",
     **dict.fromkeys(ROUTES, "route"),
+    **dict.fromkeys(CERTIFICATES, "certificate"),
 }
 
 
 def failure_family(status: Optional[str]) -> str:
     """The kind of failure an issue status is: image, config, starting, not_ready, pending, terminating, job, disk,
-    service, route, or crash (anything else)."""
+    service, route, certificate, or crash (anything else)."""
     return _FAILURE_FAMILIES.get(status or "", "crash")
 
 

@@ -235,6 +235,7 @@ class PodIssue(BaseModel):
     volume: Optional[dict] = None
     service: Optional[dict] = None
     route: Optional[dict] = None
+    certificate: Optional[dict] = None
     # The Services that lead to no ready pod because of this pod (agent 1.26.0+).
     services: Optional[list[str]] = None
     # The web addresses that lead to those Services, or to this one (agent 1.27.0+).

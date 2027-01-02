@@ -18,17 +18,20 @@ const JOB = { pod_name: 'migrate', namespace: 'shop', status: 'JobFailed', resta
 const VOLUME = { pod_name: 'data-db-0', namespace: 'shop', status: 'VolumeAlmostFull', restart_count: 0, last_reason: '93% full', fix_plan: plan({ kind: 'volume_full', command: 'kubectl patch pvc data-db-0' }) };
 const SERVICE = { pod_name: 'checkout', namespace: 'shop', status: 'ServiceWithoutPods', restart_count: 0, last_reason: 'no pod has its labels', service: { reason: 'labels' }, fix_plan: plan({ kind: 'service_without_pods', command: 'kubectl describe service checkout -n shop' }) };
 const INGRESS = { pod_name: 'shop', namespace: 'shop', status: 'IngressWithoutService', restart_count: 0, last_reason: 'its Service doesn\'t exist', route: { reason: 'service' }, fix_plan: plan({ kind: 'route_without_service', problem: 'Ingress shop sends requests to a Service that doesn\'t exist.', command: 'kubectl describe ingress shop -n shop' }) };
+const CERTIFICATE = { pod_name: 'shop-tls', namespace: 'shop', status: 'CertificateNotRenewed', restart_count: 0, last_reason: 'expires on 12 January 2027, 10:00 UTC', certificate: { reason: 'not_renewed' }, fix_plan: plan({ kind: 'certificate_expires', problem: 'Certificate shop-tls wasn\'t renewed in time.', command: 'kubectl describe certificates.cert-manager.io shop-tls -n shop' }) };
+const SHOWN = { ...CERTIFICATE, pod_name: 'api', status: 'IngressCertificateExpires', certificate: { reason: 'expires' } };
 const POD = { pod_name: 'web-1', namespace: 'shop', status: 'OOMKilled', restart_count: 4, fix_plan: plan({ action: 'scale_memory', automatic: true }) };
 
 beforeEach(() => vi.clearAllMocks());
 
 describe('what a problem is about', () => {
   it('names the kind, and describes that kind', () => {
-    expect(['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods', 'IngressWithoutService', 'HTTPRouteWithoutService', 'GRPCRouteWithoutService', 'OOMKilled', null].map(otherKind))
-      .toEqual(['Job', 'Scheduled job', 'Volume', 'Service', 'Ingress', 'HTTP route', 'gRPC route', '', '']);
-    expect([JOB, { ...JOB, status: 'CronJobFailed' }, VOLUME, SERVICE, INGRESS, { ...INGRESS, status: 'HTTPRouteWithoutService' }, { pod_name: 'web-1' }].map(describeCommand)).toEqual([
+    expect(['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods', 'IngressWithoutService', 'HTTPRouteWithoutService', 'GRPCRouteWithoutService', 'CertificateNotRenewed', 'IngressCertificateExpires', 'GatewayCertificateExpires', 'OOMKilled', null].map(otherKind))
+      .toEqual(['Job', 'Scheduled job', 'Volume', 'Service', 'Ingress', 'HTTP route', 'gRPC route', 'Certificate', 'Ingress', 'Gateway', '', '']);
+    expect([JOB, { ...JOB, status: 'CronJobFailed' }, VOLUME, SERVICE, INGRESS, { ...INGRESS, status: 'HTTPRouteWithoutService' }, CERTIFICATE, SHOWN, { ...SHOWN, status: 'GatewayCertificateExpires' }, { pod_name: 'web-1' }].map(describeCommand)).toEqual([
       'kubectl describe job migrate -n shop', 'kubectl describe cronjob migrate -n shop', 'kubectl describe pvc data-db-0 -n shop',
-      'kubectl describe service checkout -n shop', 'kubectl describe ingress shop -n shop', 'kubectl describe httproute shop -n shop', 'kubectl describe pod web-1 -n default',
+      'kubectl describe service checkout -n shop', 'kubectl describe ingress shop -n shop', 'kubectl describe httproute shop -n shop',
+      'kubectl describe certificates.cert-manager.io shop-tls -n shop', 'kubectl describe ingress api -n shop', 'kubectl describe gateways.gateway.networking.k8s.io api -n shop', 'kubectl describe pod web-1 -n default',
     ]);
   });
 });
@@ -40,8 +43,8 @@ describe('the window of a cluster', () => {
   const card = (name) => within(screen.getByRole('heading', { name }).closest('li'));
 
   it('says what each is, and asks no pod metrics for what has none', () => {
-    show({ issues: [JOB, VOLUME, SERVICE, INGRESS, POD] });
-    expect(screen.getByRole('button', { name: 'Failing (5)' })).toBeInTheDocument();
+    show({ issues: [JOB, VOLUME, SERVICE, INGRESS, CERTIFICATE, SHOWN, POD] });
+    expect(screen.getByRole('button', { name: 'Failing (7)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All pods (1)' })).toBeInTheDocument();
     expect(card('migrate').getByText('Job, in shop')).toBeInTheDocument();
     expect(card('data-db-0').getByText('Volume, in shop')).toBeInTheDocument();
@@ -49,6 +52,9 @@ describe('the window of a cluster', () => {
     expect(card('checkout').queryByRole('button', { name: /Restart|Roll back/ })).toBeNull();
     expect(card('shop').getByText('Ingress, in shop')).toBeInTheDocument();
     expect(card('shop').queryByRole('button', { name: /Restart|Roll back/ })).toBeNull();
+    expect(card('shop-tls').getByText('Certificate, in shop')).toBeInTheDocument();
+    expect(card('api').getByText('Ingress, in shop')).toBeInTheDocument();
+    for (const name of ['shop-tls', 'api']) expect(card(name).queryByRole('button', { name: /Restart|Roll back/ })).toBeNull();
     expect(card('web-1').getByText('in shop, 4 restarts')).toBeInTheDocument();
     expect(card('migrate').getByText('no such table')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Metrics and logs/ })).toHaveLength(1);
@@ -95,7 +101,7 @@ it('the 3D view draws only pods, and its list has the rest', () => {
   expect(contents.failing.map((p) => p.name)).toEqual(['web-1']);
   expect(contents.namespaces).toMatchObject([{ name: 'shop', pods: 2, failing: 1 }]);
   const { rerender } = render(<ContentsList contents={contents} />);
-  const others = within(screen.getByRole('heading', { name: 'Jobs, volumes, Services and routes with a problem (4)' }).closest('section'));
+  const others = within(screen.getByRole('heading', { name: 'Jobs, volumes, Services, routes and certificates with a problem (4)' }).closest('section'));
   expect(others.getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['migrateJobJobFailedshop', 'data-db-0VolumeVolumeAlmostFullshop', 'checkoutServiceServiceWithoutPodsshop', 'shopIngressIngressWithoutServiceshop']);
   rerender(<ContentsList contents={{ ...contents, others: [] }} />);
   expect(screen.queryByText(/with a problem/)).toBeNull();
@@ -118,6 +124,12 @@ describe('its incident', () => {
   it('says where an Ingress leads, in words', () => {
     show(incident(INGRESS, { issue_type: 'IngressWithoutService', pod_name: 'shop', message: 'shop.example.com/ leads to Service chekout, which doesn\'t exist.' }));
     expect(screen.getByText(/Now: ingress points to a missing Service or port, its Service doesn't exist\./)).toBeInTheDocument();
+    expect(screen.queryByText(/restart/)).toBeNull();
+  });
+
+  it('says when a certificate expires, in words', () => {
+    show(incident(SHOWN, { issue_type: 'IngressCertificateExpires', pod_name: 'api', message: 'api.example.com shows a certificate that expires on 12 January 2027, 10:00 UTC.' }));
+    expect(screen.getByText(/Now: certificate needs replacing, expires on 12 January 2027, 10:00 UTC\./)).toBeInTheDocument();
     expect(screen.queryByText(/restart/)).toBeNull();
   });
 

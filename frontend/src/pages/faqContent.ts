@@ -83,7 +83,7 @@ export const FAQ_DATA: FaqEntry[] = [
     ],
     bulletPoints: [
       '**After that:** a report about every 30 seconds with Helm, every 15 as a script. The cluster’s window shows how often yours really arrive, once there were enough of them.',
-      '**Problems:** a crash counts with the next report. A pod that can’t start counts after 2 minutes, or after 15 when Kubernetes gives no reason, as for a large image. A new pod that isn’t ready counts after 5 minutes, later when its own startup check allows more. One that was ready before counts after 2. An init container that hasn’t finished counts after 15. A Service that leads to no ready pod counts after 5, and so does an Ingress or route that points to a missing Service.',
+      '**Problems:** a crash counts with the next report. A pod that can’t start counts after 2 minutes, or after 15 when Kubernetes gives no reason, as for a large image. A new pod that isn’t ready counts after 5 minutes, later when its own startup check allows more. One that was ready before counts after 2. An init container that hasn’t finished counts after 15. A Service that leads to no ready pod counts after 5, and so does an Ingress or route that points to a missing Service. A certificate counts from 21 days before it expires, or when a quarter of its time is left if that is later.',
       '**The agent’s version:** on the **Clusters** page, press **Show all details** to see it, and which clusters need an update. Open the cluster to see how.',
     ],
   },
@@ -158,7 +158,7 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'getting-started',
     question: 'What do the cluster colors mean?',
     tags: ['status', 'colors', 'health', 'warning', 'critical', 'healthy', 'offline', 'green', 'amber', 'red', 'grey'],
-    answer: 'A cluster has the color of its worst problem in the agent’s latest report, on every page. How long ago that report came counts too. A failure is a failing pod, a failed job, a volume that is almost full, a Service that leads to no ready pod, or an Ingress or route that points to a missing Service:',
+    answer: 'A cluster has the color of its worst problem in the agent’s latest report, on every page. How long ago that report came counts too. A failure is a failing pod, a failed job, a volume that is almost full, a Service that leads to no ready pod, an Ingress or route that points to a missing Service, or a certificate that expires soon or couldn’t be renewed:',
     bulletPoints: [
       '**Healthy (green):** nothing is failing.',
       '**Warning (amber):** 1 to 3 failures of another kind, or no report for more than 45 seconds.',
@@ -211,7 +211,7 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
     bulletPoints: [
-      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, jobs, namespaces and storage claims, how full volumes are, the labels and ports of Services that lead to no ready pod, the web addresses that don’t work because of a problem, plus the results of the security checks.',
+      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, jobs, namespaces and storage claims, how full volumes are, the labels and ports of Services that lead to no ready pod, the web addresses that don’t work because of a problem, when a certificate that is a problem expires, plus the results of the security checks.',
       '**Sent only for failing pods and failed jobs:** their latest events and up to 35 lines of the failing container’s log. Passwords, tokens and keys in common forms are masked in the log, the error messages and the events before they leave the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks them again before it stores them.',
       '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
     ],
@@ -223,7 +223,7 @@ export const FAQ_DATA: FaqEntry[] = [
     question: 'Do I have to open a port for ZELQORA?',
     tags: ['egress', 'inbound', 'outbound', 'firewall', 'ports', 'vpn', 'nat'],
     answer:
-      'No. The agent makes the connection, from your cluster to ZELQORA over HTTPS. It sends a report every 30 seconds (every 15 as a script) and gets any fix waiting for it in the reply. Nothing in your cluster listens for connections from ZELQORA, and ZELQORA doesn’t need the address of your cluster.',
+      'No. The agent makes the connection, from your cluster to ZELQORA over HTTPS. It sends a report every 30 seconds (every 15 as a script) and gets any fix waiting for it in the reply. Nothing in your cluster listens for connections from ZELQORA, and ZELQORA doesn’t need the address of your cluster.\n\nInside your cluster, the agent reads from the Kubernetes API and the nodes. About once an hour it also opens the HTTPS addresses of your Ingresses and Gateways, only to read when their certificates expire: it sends them nothing. `--set checkAddressCertificates=false` in the agent’s Helm command turns that off.',
   },
   {
     id: 'data-protection',
@@ -353,6 +353,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do. It can run the job again, as a new job, or make the volume bigger by half when its storage allows that. Both always wait for approval, also when you start them: some jobs must not run twice, and a volume can’t be made smaller again. After somebody rejects one, or when it didn’t help, ZELQORA doesn’t propose it again for the same incident. Where it can’t tell how full a volume is, the cluster’s window says why.',
       '**A Service that leads to no ready pod:** its callers get no answer, and Kubernetes doesn’t call that an error. ZELQORA says why: no pod has the labels it looks for, its pods weren’t created or aren’t ready, or they have no port of the name it uses. It proposes no fix, because only you know which side is wrong. An app scaled to zero is no problem. When the app itself crashes, its own incident names the Service. Whether anything listens on a port given as a number, Kubernetes doesn’t say, and neither can ZELQORA.',
       '**A web address that leads nowhere:** an Ingress or a Gateway API route (HTTPRoute, GRPCRoute) that points to a Service or a port that doesn’t exist. ZELQORA names the address and, when one is close, the Service that was probably meant. It proposes no fix. When the Service exists but has no ready pod, there is one incident, the Service’s or its app’s, and it names the addresses. Routes of other programs, such as Istio’s VirtualService, Traefik’s IngressRoute or OpenShift’s Route, aren’t checked.',
+      '**A certificate that expires:** ZELQORA reports one that cert-manager couldn’t issue or renew, with what cert-manager says about it. For other certificates, the agent opens the HTTPS addresses of your Ingresses and Gateways and reads the date from the certificate they show. It never reads the Secret with the certificate. It proposes no fix, because what stops a renewal is usually outside the cluster. When the agent can’t open an address, the cluster’s window says so.',
     ],
   },
   {

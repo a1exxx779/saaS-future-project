@@ -848,7 +848,11 @@ def _ingest_telemetry_db_sync(
                 pod_name=p_name,
                 namespace=p_ns,
                 event_type="RESOLVED",
-                details=f"Closed: the last report lists the {what_fails(p_status)} of this name instead, which has its own incident.",
+                details=(
+                    f"Closed: the last report lists another problem of this {what_fails(p_status)} instead, which has its own incident."
+                    if what_fails(p_status) == what_fails(existing_inc.issue_type)
+                    else f"Closed: the last report lists the {what_fails(p_status)} of this name instead, which has its own incident."
+                ),
                 ts=now_iso,
             )
             existing_inc = None

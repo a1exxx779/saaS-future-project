@@ -503,6 +503,9 @@ def test_the_built_in_copilot_answers_about_the_incident_it_is_asked_about(ws, q
     ("data-db-0", "VolumeAlmostFull", {}, ["kubectl describe pvc data-db-0 -n shop"]),
     ("checkout", "ServiceWithoutPods", {}, ["kubectl describe service checkout -n shop"]),
     ("checkout", "HTTPRouteWithoutService", {}, ["kubectl describe httproute checkout -n shop"]),
+    ("checkout", "IngressCertificateExpires", {}, ["kubectl describe ingress checkout -n shop"]),
+    ("checkout", "GatewayCertificateExpires", {}, ["kubectl describe gateways.gateway.networking.k8s.io checkout -n shop"]),
+    ("shop-tls", "CertificateNotRenewed", {}, ["kubectl describe certificates.cert-manager.io shop-tls -n shop"]),
 ])
 def test_the_built_in_copilot_knows_what_isnt_a_pod(ws, name, status, more, commands):
     inc = ws.incident(pod=name, issue_type=status)

@@ -120,7 +120,7 @@ def scan(monkeypatch):
 
     def _scan(*pods, jobs=(), cron=(), claims=(), nodes=(node(),), stats=None, classes=(), after=0):
         clock["now"] += after
-        lists = {"pods": pods, "nodes": nodes, "jobs": jobs, "cronjobs": cron, "storageclasses": classes, "services": (), **dict.fromkeys(agent._ROUTE_KINDS.values(), ())}
+        lists = {"pods": pods, "nodes": nodes, "jobs": jobs, "cronjobs": cron, "storageclasses": classes, "services": (), **dict.fromkeys([*agent._ROUTE_KINDS.values(), *agent._CERTIFICATE_KINDS.values()], ())}
 
         def _list(args):
             found = lists[args[1]]

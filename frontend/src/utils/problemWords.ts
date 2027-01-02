@@ -1,3 +1,5 @@
+import { otherKind } from './problemKind';
+
 /** What went wrong, for somebody who doesn't know the Kubernetes term. */
 const WORDS: Record<string, string> = {
   CrashLoopBackOff: 'Keeps crashing',
@@ -26,10 +28,10 @@ const WORDS: Record<string, string> = {
   IngressWithoutService: 'Ingress points to a missing Service or port',
   HTTPRouteWithoutService: 'Route points to a missing Service or port',
   GRPCRouteWithoutService: 'Route points to a missing Service or port',
+  CertificateNotRenewed: 'Certificate wasn’t issued or renewed',
+  IngressCertificateExpires: 'Certificate needs replacing',
+  GatewayCertificateExpires: 'Certificate needs replacing',
 };
-
-/** These say the same as their term, so it adds nothing. */
-const SAME = ['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods', 'IngressWithoutService', 'HTTPRouteWithoutService', 'GRPCRouteWithoutService'];
 
 /** The statuses somebody may mean who types these words: what the pages show has to be found by searching for it. */
 export function statusesFor(text: string): string[] {
@@ -41,5 +43,6 @@ export function statusesFor(text: string): string[] {
 export function problemWords(status: string): { title: string; term?: string } {
   const title: unknown = WORDS[status];
   if (typeof title !== 'string') return { title: status };
-  return SAME.includes(status) ? { title } : { title, term: status };
+  // What isn't a pod's problem has no term in Kubernetes: the status is ours, and says the same.
+  return otherKind(status) ? { title } : { title, term: status };
 }

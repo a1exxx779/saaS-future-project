@@ -18,7 +18,7 @@ from app.services.cluster_overview import SUMMARY_LISTS
 from app.services.copilot_context import MARKERS
 from app.services.fix_names import fix_name
 from app.services.fix_planner import attach_fix_plan
-from app.services.incidents import NOT_PODS, ROUTES, namespace_of, what_fails
+from app.services.incidents import CERTIFICATES, NOT_PODS, ROUTES, namespace_of, what_fails
 from app.services.scorecard_service import get_incident_detail_service
 
 BUILT_IN_ANSWERS = "Built-in answers"
@@ -119,8 +119,8 @@ def question_about(story: dict[str, Any], question: str) -> str:
             reported=issue,
         ),
         *(
-            [f"This is about a{'n' if story['issue_type'] == 'IngressWithoutService' else ''} {what_fails(story['issue_type'])}, not a pod: it has no containers, log or restarts of its own."]
-            if story["issue_type"] in {"ServiceWithoutPods", *ROUTES} else []
+            [f"This is about a{'n' if what_fails(story['issue_type']) == 'Ingress' else ''} {what_fails(story['issue_type'])}, not a pod: it has no containers, log or restarts of its own."]
+            if story["issue_type"] in {"ServiceWithoutPods", *ROUTES, *CERTIFICATES} else []
         ),
         f"Cluster: {story['cluster_name']}",
         f"Incident: {story['issue_type']}, {story['severity']}, "
@@ -200,6 +200,9 @@ _SHOWS = {
     "pvc": "It shows the volume's size, storage class and events.",
     "service": "It shows the labels and ports the Service looks for, and the addresses of its ready pods (Endpoints).",
     **dict.fromkeys(ROUTES.values(), "It shows its addresses, and the Service and port that each one leads to."),
+    "ingress": "It shows its addresses, the Secret with their certificate, and the Service and port that each one leads to.",
+    CERTIFICATES["CertificateNotRenewed"]: "It shows when the certificate expires, and what cert-manager did last to renew it.",
+    CERTIFICATES["GatewayCertificateExpires"]: "It shows its addresses, and the Secret with the certificate of each listener.",
 }
 
 

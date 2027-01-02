@@ -69,11 +69,12 @@ CRASHING = {"waiting": {"reason": "CrashLoopBackOff", "message": "back-off 40s r
 @pytest.fixture
 def scan(monkeypatch):
     """scan(pods, services=…, apps=…): the Service issues of a report; scan.report is the whole of it, scan.asked the lists read.
-    `after` lets that many seconds go by first; `routes` are the Ingresses and routes, by kind."""
+    `after` lets that many seconds go by first; `routes` are the Ingresses, routes, Gateways and Certificates, by kind."""
     monkeypatch.delenv("SERVICE_AFTER_SECONDS", raising=False)
     monkeypatch.setattr(agent, "_failing_pods", {})
     monkeypatch.setattr(agent, "_SERVICES", {"list": None, "since": {}, "uids": set(), "apps": {}})
     monkeypatch.setattr(agent, "_ROUTES", {"lists": {}, "missing": {}, "since": {}, "uids": set()})
+    monkeypatch.setattr(agent, "_CERTIFICATES", {"lists": {}, "missing": {}, "shown": {}})
     monkeypatch.setattr(agent, "fetch_pod_metrics", lambda: {})
     for reads_kubectl in ("collect_deployment_revisions", "collect_pvc_claims", "collect_configmap_hashes", "collect_workload_revisions"):
         monkeypatch.setattr(agent, reads_kubectl, lambda *a, **k: [])
@@ -85,6 +86,8 @@ def scan(monkeypatch):
     def _scan(*pods, services=(), apps=(), nodes=("True",), after=0, routes=None):
         for since in (agent._SERVICES["since"], agent._ROUTES["since"]):
             since.update({key: at - after for key, at in since.items()})
+        for known in agent._CERTIFICATES["shown"].values():
+            known.update(at=known["at"] - after, seen=known["seen"] - after)
         _scan.asked = []
 
         def _list(args):
@@ -92,7 +95,7 @@ def scan(monkeypatch):
             items = {
                 "nodes": [{"metadata": {"name": f"n{i + 1}"}, "status": {"conditions": [{"type": "Ready", "status": s}]}} for i, s in enumerate(nodes)],
                 "pods": list(pods), "services": services, "deployments,statefulsets,daemonsets,replicasets": apps,
-                **{agent._ROUTE_KINDS[kind]: found for kind, found in (routes or {}).items()},
+                **{{**agent._ROUTE_KINDS, **agent._CERTIFICATE_KINDS}[kind]: found for kind, found in (routes or {}).items()},
             }.get(args[1], [])
             if isinstance(items, str):
                 raise agent.ClusterUnreadable(items)

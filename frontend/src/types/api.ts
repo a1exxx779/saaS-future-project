@@ -146,6 +146,8 @@ export interface PodIssue {
   service?: { reason?: string; app?: string; ports?: number[] } | null;
   /** About the statuses that end in WithoutService (agent 1.27.0+): `pod_name` is then the Ingress's or route's name. */
   route?: { reason?: string } | null;
+  /** About a certificate that expires (agent 1.28.0+): `pod_name` is then the name of the Certificate, Ingress or Gateway. */
+  certificate?: { reason?: string } | null;
   node_name?: string | null;
   log_tail?: string | null;
   recent_events?: string[] | null;
