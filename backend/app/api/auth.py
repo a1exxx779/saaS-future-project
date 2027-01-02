@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.cluster_access import allowed_clusters, limit_session
 from app.core.observability import metrics_registry
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.secret_policy import is_dev_environment
@@ -69,6 +70,10 @@ from app.services.oidc_service import (
     start_oidc_login_service,
 )
 from app.services.org_admin_service import (
+    chosen_clusters,
+    known_clusters,
+    limit_text,
+    limit_view,
     list_org_members_service,
     remove_org_member_service,
     revoke_org_invite_service,
@@ -129,6 +134,7 @@ def _user_response(user: UserDB) -> UserResponse:
         role=user.role or "viewer",
         created_at=user.created_at or "",
         mfa_enabled=bool(getattr(user, "mfa_enabled", False)),
+        limited_to_clusters=allowed_clusters(user) is not None,
         can_invite_organizations=is_server_operator(user),
     )
 
@@ -292,6 +298,7 @@ def _resolve_user_from_payload(payload: dict | None, db: Session) -> UserDB | No
     user = db.query(UserDB).filter(UserDB.id == payload["sub"]).first()
     if not user or user.is_active is False or not is_current_session(payload, user):
         return None
+    limit_session(db, user)
     return user
 
 
@@ -880,6 +887,7 @@ def create_org_invite(
     if email and not is_email_address(email):
         raise HTTPException(status_code=400, detail="That isn't a valid email address.")
 
+    cluster_ids = chosen_clusters(db, user.org_id, role_clean, payload.all_clusters, payload.cluster_ids)
     require_room_for_invite(db, user.org_id)
     hours = min(max(int(payload.expires_hours or 72), 1), 720)
     raw_token = f"zq_inv_{secrets.token_urlsafe(24)}"
@@ -890,6 +898,7 @@ def create_org_invite(
         org_id=user.org_id,
         email=email,
         role=role_clean,
+        cluster_ids_json=cluster_ids,
         token_hash=token_hash,
         created_by=user.email,
         expires_at=expires_at,
@@ -907,13 +916,14 @@ def create_org_invite(
         target=inv.email or "any-email",
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"role={role_clean}, invite_id={inv.id}" + (f", {INVITE_EMAILED}" if emailed else ""),
+        details=f"role={role_clean}, clusters={limit_text(cluster_ids)}, invite_id={inv.id}" + (f", {INVITE_EMAILED}" if emailed else ""),
     )
     return {
         "invite_id": inv.id,
         "org_id": inv.org_id,
         "email": inv.email,
         "role": inv.role,
+        **limit_view(inv, known_clusters(db, user.org_id)),
         "expires_at": inv.expires_at,
         "invite_token": raw_token,
         "emailed": emailed,
@@ -966,16 +976,9 @@ async def complete_oidc_callback(
         state=payload.state,
         client_ip=get_client_ip(request),
     )
-    user = result["user"]
-    user_resp = UserResponse(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        org_id=user.org_id,
-        role=user.role or "viewer",
-        created_at=user.created_at or "",
+    session = TokenResponse(
+        access_token=result["access_token"], refresh_token=result["refresh_token"], user=_user_response(result["user"])
     )
-    session = TokenResponse(access_token=result["access_token"], refresh_token=result["refresh_token"], user=user_resp)
     return _hand_over(request, response, session)
 
 
@@ -1045,7 +1048,10 @@ def exchange_saml_sign_in(
 @org_router.get("/plan")
 def get_org_plan(db: Session = Depends(get_db), user: UserDB = Depends(require_current_user)):
     """The caller's organization's plan, its limits and what is used of them. Only the operator changes a plan."""
-    return plan_view(db, user.org_id)
+    view = plan_view(db, user.org_id)
+    if allowed_clusters(user) is not None:  # how many there are in all isn't theirs to know, and theirs aren't what the plan counts
+        view["usage"].update(clusters=None, nodes=None)
+    return view
 
 
 @org_router.get("/members")
@@ -1065,13 +1071,15 @@ def update_org_member(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_current_user),
 ):
-    """Updates an organization member's role or active status (admin only)."""
+    """Updates an organization member's role, active status or the clusters they may see (admin only)."""
     return update_org_member_service(
         db,
         actor=user,
         member_id=member_id,
         role=payload.role,
         is_active=payload.is_active,
+        all_clusters=payload.all_clusters,
+        cluster_ids=payload.cluster_ids,
         client_ip=get_client_ip(request),
     )
 
@@ -1232,6 +1240,7 @@ def list_org_invites(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization admins can view invites.")
     org_id = user.org_id
     rows = db.query(OrgInviteDB).filter(OrgInviteDB.org_id == org_id).order_by(OrgInviteDB.created_at.desc()).all()
+    known = known_clusters(db, org_id)
     return {
         "org_id": org_id,
         "invites": [
@@ -1239,6 +1248,7 @@ def list_org_invites(
                 "id": r.id,
                 "email": r.email,
                 "role": r.role,
+                **limit_view(r, known),
                 "created_by": r.created_by,
                 "expires_at": r.expires_at,
                 "used_at": r.used_at,

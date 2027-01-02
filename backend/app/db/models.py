@@ -49,6 +49,8 @@ class UserDB(Base):
     scim_external_id = Column(String, nullable=True)  # the identity provider's own id for the user (SCIM externalId)
     # The role came from a group of the identity provider and changes with it, not by hand (app.services.group_roles).
     role_from_group = Column(Boolean, nullable=False, default=False, server_default=false())
+    # JSON list: the only clusters this viewer or operator may see (app.core.cluster_access). NULL: no limit.
+    cluster_ids_json = Column(Text, nullable=True)
     # TOTP MFA (local accounts). Secrets are Fernet-encrypted; recovery codes are stored as SHA-256 hashes.
     mfa_enabled = Column(Boolean, nullable=False, default=False)
     mfa_secret_enc = Column(String, nullable=True)
@@ -355,6 +357,7 @@ class OrgInviteDB(Base):
     org_id = Column(String, ForeignKey("organizations.id", name="fk_org_invites_org_id"), nullable=False, index=True)
     email = Column(String, nullable=True, index=True)
     role = Column(String, nullable=False, default="viewer")
+    cluster_ids_json = Column(Text, nullable=True)  # as in UserDB, for the account that the invite creates
     token_hash = Column(String, nullable=False, unique=True, index=True)
     # The token in the link ZELQORA emailed, which only that mailbox has seen: using it proves the address.
     email_token_hash = Column(String, nullable=True, unique=True, index=True)

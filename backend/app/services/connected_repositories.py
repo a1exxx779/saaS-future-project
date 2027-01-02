@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.cluster_access import allowed_clusters, only_allowed_clusters
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import validate_outbound_url
 from app.core.rbac import scoped_query
@@ -99,6 +100,12 @@ def connected_repositories(db: Session, org_id: Optional[str]) -> list[Connected
     return [_of(row) for row in _rows(db, org_id)]
 
 
+def repositories_for(db: Session, user: UserDB) -> list[ConnectedRepository]:
+    """The repositories that describe a cluster the user may see."""
+    allowed = allowed_clusters(user)
+    return [r for r in connected_repositories(db, user.org_id) if allowed is None or r.all_clusters or r.cluster_ids & allowed]
+
+
 def repository_view(row: GitRepositoryDB) -> dict[str, Any]:
     """The API shape of a connected repository. Never includes the access token."""
     branches = decode_list(row.branches_json)
@@ -117,6 +124,12 @@ def repository_view(row: GitRepositoryDB) -> dict[str, Any]:
 
 def list_repositories_service(db: Session, org_id: Optional[str]) -> dict[str, Any]:
     return {"repositories": [repository_view(row) for row in _rows(db, org_id)], "limit": MAX_REPOSITORIES}
+
+
+def list_repositories_for(db: Session, user: UserDB) -> dict[str, Any]:
+    """The same list without what belongs only to clusters the user may not see."""
+    listed = list_repositories_service(db, user.org_id)
+    return {**listed, "repositories": only_allowed_clusters(listed["repositories"], user)}
 
 
 # ---------------------------------------------------------------------------------------------- what may be connected

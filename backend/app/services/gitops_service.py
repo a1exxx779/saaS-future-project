@@ -12,10 +12,11 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.cluster_access import allowed_clusters
 from app.core.egress import validate_outbound_url
 from app.core.rbac import scoped_query
 from app.db.models import ClusterDB, UserDB
-from app.services.connected_repositories import ConnectedRepository, connected_repositories, same_address, validate_gitops_repo_url
+from app.services.connected_repositories import ConnectedRepository, repositories_for, same_address, validate_gitops_repo_url
 from app.services.git_manifests import read_manifests
 from app.services.git_repository import discover_remote_branches, open_repository
 from app.services.gitops_controllers_service import (
@@ -32,6 +33,7 @@ GIT_NOT_CONNECTED = "NOT_CONNECTED"  # no repository is connected: nothing was c
 GIT_NOT_READ = "NOT_READ"  # connected, but no manifest could be read from it: nothing was compared
 GIT_READ = "READ"
 MAX_UNREAD_SHOWN = 10
+NOT_BY_CLUSTER = "Not shown: this list covers every cluster, and you see only the ones an admin chose for you."
 
 
 def _whole_number(value: Any) -> Optional[int]:
@@ -179,7 +181,7 @@ def detect_gitops_drift_service(
     repository, or when it can't be read, `git_status` says so, there are no drifts and no sync score. Failing pods aren't
     drift: they are on the Incidents page."""
     org_id = user.org_id
-    connected = _repository_to_compare(connected_repositories(db, org_id), user, repository_id, repo_url)
+    connected = _repository_to_compare(repositories_for(db, user), user, repository_id, repo_url)
     active_repo = connected.url if connected else (repo_url or "").strip()
     if active_repo and not connected:
         try:
@@ -297,6 +299,8 @@ async def get_live_argocd_and_flux_status_service(db: Session, user: UserDB) -> 
     base = get_argocd_and_flux_controller_status_service(db, user)
     org_id = user.org_id
     cfg = get_org_gitops_controllers_raw(db, org_id)
+    # One Argo CD or Flux can deploy to many clusters, and its answer doesn't say which of ZELQORA's they are.
+    not_shown = NOT_BY_CLUSTER if allowed_clusters(user) is not None else None
 
     argocd_live: dict[str, Any] = {
         "enabled": cfg["argocd_enabled"],
@@ -304,9 +308,9 @@ async def get_live_argocd_and_flux_status_service(db: Session, user: UserDB) -> 
         "total": 0,
         "out_of_sync_count": 0,
         "applications": [],
-        "error": None,
+        "error": not_shown if cfg["argocd_enabled"] else None,
     }
-    if cfg["argocd_enabled"] and cfg["argocd_url"]:
+    if not not_shown and cfg["argocd_enabled"] and cfg["argocd_url"]:
         res = await fetch_live_argocd_applications(cfg["argocd_url"], cfg["argocd_token"])
         argocd_live.update(res)
 
@@ -316,9 +320,9 @@ async def get_live_argocd_and_flux_status_service(db: Session, user: UserDB) -> 
         "total": 0,
         "failed_count": 0,
         "resources": [],
-        "error": None,
+        "error": not_shown if cfg["flux_enabled"] else None,
     }
-    if cfg["flux_enabled"] and cfg["flux_url"]:
+    if not not_shown and cfg["flux_enabled"] and cfg["flux_url"]:
         res = await fetch_live_flux_resources(cfg["flux_url"], cfg["flux_token"], cfg["flux_namespace"])
         flux_live.update(res)
 

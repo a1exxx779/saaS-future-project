@@ -1,8 +1,9 @@
 import AttentionPanel from '../components/AttentionPanel';
 import ClusterStates from '../components/ClusterStates';
-import FirstSteps, { canConnectClusters } from '../components/FirstSteps';
+import FirstSteps from '../components/FirstSteps';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { UserResponse } from '../types/api';
+import { canConnectClusters } from '../utils/roles';
 
 export interface OverviewPageProps {
   user: UserResponse | null;

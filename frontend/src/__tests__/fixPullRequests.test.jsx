@@ -64,7 +64,7 @@ describe('sending a fix to Git', () => {
     expect(change).toHaveAttribute('tabindex', '0');
     expect(within(box.getByRole('region', { name: 'k8s/patch.yaml' })).getByText('New file')).toBeInTheDocument();
     expect(box.getByText('**Why:** it was killed')).toBeInTheDocument();
-    expect(box.queryByText(/several clusters/)).toBeNull();
+    expect(box.queryByText(/may have other clusters/)).toBeNull();
     expect(box.queryByRole('radio')).toBeNull();
     fireEvent.click(box.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -142,7 +142,7 @@ describe('sending a fix to Git', () => {
       const box = await openDialog();
       const places = within(await box.findByRole('group', { name: '2 places in Git have this app. Where should the fix go?' }));
       expect(places.getByRole('radio', { name: 'acme/fleet, folder k8s, branch main' })).toBeChecked();
-      expect(box.queryByText(/several clusters/)).toBeNull();
+      expect(box.queryByText(/may have other clusters/)).toBeNull();
       fireEvent.click(places.getByRole('radio', { name: 'acme/shop, top folder, branch prod' }));
       expect(box.getByRole('region', { name: 'web/deploy.yaml' })).toBeInTheDocument();
       expect(box.queryByRole('region', { name: 'k8s/web.yaml' })).toBeNull();

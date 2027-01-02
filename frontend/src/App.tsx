@@ -132,7 +132,7 @@ export default function App() {
     setSelectedCluster,
     clusters,
     loaded: loadedAt !== null,
-    onClusterMissing: () => triggerToast('This link is about a cluster that isn’t in your organization any more.', 'warning'),
+    onClusterMissing: () => triggerToast('This link is about a cluster that was removed or that you can’t see.', 'warning'),
   });
   // The header's search is in the address, and goes along to another page that can be searched.
   const { text: searchQuery, setText: setSearchQuery, flush: keepSearch } = useTypedParam(address, 'q');
@@ -244,7 +244,7 @@ export default function App() {
       />
     ),
     audit: <AuditPage user={user} triggerToast={triggerToast} />,
-    organization: <PeoplePage user={user} triggerToast={triggerToast} />,
+    organization: <PeoplePage user={user} clusters={clusters} triggerToast={triggerToast} />,
     'sign-in': <SignInPage user={user} triggerToast={triggerToast} />,
     ai: <AiPage user={user} triggerToast={triggerToast} />,
     plan: <PlanPage user={user} />,

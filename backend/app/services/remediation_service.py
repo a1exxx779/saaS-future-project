@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import case
 from sqlalchemy.orm import Session
 
+from app.core.cluster_access import allowed_clusters
 from app.core.rbac import scoped_query
 from app.core.security import validate_k8s_name
 from app.db.models import (
@@ -119,10 +120,8 @@ def trigger_self_healing_service(
             raise HTTPException(status_code=400, detail=str(ve))
 
     caller_org = user.org_id
-    cluster_obj = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
-    if cluster_obj is not None and cluster_obj.org_id != caller_org:
-        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
-    if cluster_obj is None and not (dry_run or simulate_error):
+    cluster_obj = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_id).first()
+    if cluster_obj is None:
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
     is_live_agent = bool(
         cluster_obj
@@ -431,9 +430,8 @@ def approve_remediation_action_service(
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Approves a remediation action that waits for a decision, so the outbound agent can execute it."""
-    caller_org = user.org_id
-    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
-    if not act or act.org_id != caller_org:
+    act = scoped_query(db, RemediationActionDB, user).filter(RemediationActionDB.id == action_id).first()
+    if not act:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     if act.status not in _CAN_BE_DECIDED:
         raise HTTPException(
@@ -504,9 +502,8 @@ def reject_remediation_action_service(
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Rejects a remediation action that waits for a decision. A pull request with it stays as it is in Git."""
-    caller_org = user.org_id
-    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
-    if not act or act.org_id != caller_org:
+    act = scoped_query(db, RemediationActionDB, user).filter(RemediationActionDB.id == action_id).first()
+    if not act:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     if act.status not in _CAN_BE_DECIDED:
         raise HTTPException(
@@ -584,7 +581,8 @@ async def run_autonomous_ai_cluster_scan_service(
         p_events = list(iss.get("recent_events") or [])
 
         obs_ctx: Optional[dict[str, Any]] = None
-        if is_observability_context_enabled(org_id=user.org_id):
+        # Somebody limited to chosen clusters: Prometheus and Loki could answer with another cluster's pod of that name.
+        if allowed_clusters(user) is None and is_observability_context_enabled(org_id=user.org_id):
             obs_ctx = await fetch_pod_observability_context(
                 org_id=user.org_id,
                 namespace=p_ns,

@@ -15,6 +15,7 @@ import type { ClusterHealth } from '../utils/clusterHealth';
 import { clusterState } from '../utils/clusterState';
 import { formatDuration } from '../utils/incidents';
 import { usd } from '../utils/money';
+import { LIMITED } from '../utils/roles';
 import type { SortValue } from '../utils/sortRows';
 import { count } from '../utils/words';
 import Placeholder, { BoxShape, TilesShape } from '../components/Placeholder';
@@ -55,6 +56,8 @@ interface FleetReport {
   generated_at?: string;
   window_days?: number;
   methodology?: string;
+  /** False: only the clusters that an admin chose for who is signed in. */
+  covers_all_clusters?: boolean;
   executive_summary: ReportSummary;
   incidents_per_day?: IncidentDay[];
   clusters_breakdown: ReportCluster[];
@@ -207,6 +210,7 @@ export default function ReportsPage({ clusters, setSelectedCluster, triggerToast
               Pod incidents, recovery times and fixes of the last {report?.window_days ?? 30} days
               {report?.generated_at && `, as of ${report.generated_at}`}
             </p>
+            {report?.covers_all_clusters === false && <p className="zq-section-note">{LIMITED} The report and its download cover no others.</p>}
           </div>
           <div className="zq-row-wrap">
             <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>

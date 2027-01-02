@@ -4,6 +4,12 @@ const LEVELS: Record<string, number> = { viewer: 0, operator: 1, admin: 2 };
 export const hasRole = (user: { role?: string } | null | undefined, role: 'operator' | 'admin'): boolean =>
   (LEVELS[(user?.role || '').toLowerCase()] ?? 0) >= LEVELS[role];
 
+/** An admin chose which clusters they see: every list, count and report then holds only those. */
+export type Limited = { role?: string; limited_to_clusters?: boolean } | null | undefined;
+export const LIMITED = 'You see only the clusters an admin of your organization chose for you.';
+/** Somebody limited to chosen clusters can't add one. */
+export const canConnectClusters = (user: Limited): boolean => hasRole(user, 'operator') && !user?.limited_to_clusters;
+
 export type Role = 'viewer' | 'operator' | 'admin';
 
 /** Every role by its name, the one that may do least first. */

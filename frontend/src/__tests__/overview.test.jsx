@@ -124,7 +124,7 @@ describe('the state of a cluster and its freshness', () => {
     expect(describeFreshness([cluster('a'), cluster('b')], NOW)).toBe('All reported in the last minute.');
     expect(describeFreshness([cluster('a'), old], NOW)).toBe('Oldest report: old, 5 min ago.');
     expect(describeFreshness([cluster('a'), waitingCluster('n')], NOW)).toBe('1 cluster hasn’t reported yet. The others reported in the last minute.');
-    expect(describeFreshness([cluster('demo', 'Healthy', { is_mock: true })], NOW)).toBe('Demo data only: no real cluster is connected.');
+    expect(describeFreshness([cluster('demo', 'Healthy', { is_mock: true })], NOW)).toBe('Demo data only: none of these clusters is real.');
   });
 });
 

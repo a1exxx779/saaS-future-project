@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, FlaskConical, Plus, UserPlus } from 'lucide-react';
 import type { UserResponse } from '../types/api';
+import { canConnectClusters, hasRole, LIMITED } from '../utils/roles';
 
 export interface FirstStepsProps {
   user: UserResponse;
@@ -10,9 +11,6 @@ export interface FirstStepsProps {
   onAddDemo: () => Promise<void>;
   onOpenDocs: () => void;
 }
-
-const roleOf = (user: UserResponse) => String(user.role || '').toLowerCase();
-export const canConnectClusters = (user: UserResponse): boolean => ['admin', 'operator'].includes(roleOf(user));
 
 /** The overview of an organization without a cluster: what to do first, as far as this person may do it. */
 export default function FirstSteps({ user, onConnectCluster, onAddDemo, onOpenDocs }: FirstStepsProps) {
@@ -33,6 +31,14 @@ export default function FirstSteps({ user, onConnectCluster, onAddDemo, onOpenDo
     </li>
   );
 
+  if (user.limited_to_clusters) {
+    return (
+      <section className="zq-page-card" aria-labelledby="first-steps-title">
+        <h2 id="first-steps-title" className="zq-page-title">There is no cluster for you to see</h2>
+        <p className="zq-section-note">{LIMITED} None of them is connected now. Ask an admin to give you another one.</p>
+      </section>
+    );
+  }
   return (
     <section className="zq-page-card" aria-labelledby="first-steps-title">
       <h2 id="first-steps-title" className="zq-page-title">No cluster is connected yet</h2>
@@ -57,9 +63,9 @@ export default function FirstSteps({ user, onConnectCluster, onAddDemo, onOpenDo
               <FlaskConical size={16} aria-hidden="true" /> {adding ? 'Adding the demo cluster…' : 'Add a demo cluster'}
             </button>,
           )}
-          {roleOf(user) === 'admin' && step(
+          {hasRole(user, 'admin') && step(
             'Invite a colleague',
-            'They see the same clusters as you. You choose whether they can only look, also run and approve fixes, or manage everything.',
+            'You choose which clusters they see, and whether they can only look, also run and approve fixes, or manage everything.',
             <Link className="btn btn-secondary" to="/organization#invite"><UserPlus size={16} aria-hidden="true" /> Invite a colleague</Link>,
           )}
         </ol>

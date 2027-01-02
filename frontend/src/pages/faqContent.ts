@@ -296,6 +296,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Viewer:** sees everything in the organization except the admin settings, and changes nothing.',
       '**Operator:** also connects clusters, runs and approves fixes, and runs runbooks.',
       '**Admin:** also manages members, sign-in, AI, alerts, runbooks and each cluster’s fix rules.',
+      '**Only some clusters:** an admin can limit a viewer or an operator to chosen clusters, under **Settings**, **People** or already in the invite. They then see nothing of the others: no incidents, costs, reports, alerts or chat answers about them. Somebody who is limited can’t connect a cluster. An admin always sees all of them.',
     ],
   },
   {

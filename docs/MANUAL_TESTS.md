@@ -72,6 +72,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [A5](#a5-forgot-password) Forgot password | partly | not yet |
 | [A6](#a6-two-factor) Two-factor | partly | not yet |
 | [A7](#a7-delete-an-organization) Delete an organization | partly | not yet |
+| [A8](#a8-only-some-clusters) Only some clusters | partly | not yet |
 | **Signing in with Okta** | | |
 | [S1](#s1-sign-in-through-okta) Sign in through Okta | partly | not yet |
 | [S2](#s2-okta-adds-an-account) Okta adds an account | partly | not yet |
@@ -1250,6 +1251,25 @@ To test it for everybody: under **Settings**, **Sign-in**, require it. The perso
 
 ---
 
+### A8. Only some clusters
+
+You need two clusters: the test cluster, and a [demo cluster](#c6-the-demo-cluster). Do this before A7, which deletes the organization.
+
+**Do**
+
+1. Under **Settings**, **People**, make the person of A2 a **Viewer**. Press **Choose** beside them, untick **All clusters, including ones added later**, tick only the demo cluster, and press **Save**.
+2. Reload their window. Open **Overview**, **Clusters**, **Incidents**, **Approvals**, **Costs**, and **Reports** there.
+3. Open the test cluster yourself, copy the address, and open it in their window.
+4. Make them an **Operator**, and reload their window.
+5. Press **Choose** again, tick **All clusters, including ones added later**, and press **Save**. Reload their window.
+
+**You should see**
+
+- After step 2, only the demo cluster, its problems and its costs. **Clusters**, **Costs** and **Reports** say that an admin chose what they see. **Settings**, **Your account** says it too.
+- After step 3, a message that the cluster was removed or that they can't see it.
+- After step 4, they can approve fixes of the demo cluster, but there is no **Connect a cluster**.
+- After step 5, both clusters. Under **Audit log** you find both changes, with the clusters before and after.
+
 ## Signing in with Okta
 
 Okta is a service companies use to manage who works there and what they may open. These tests use a free Okta account for trying things out. Do them in order: each one builds on the one before. About an hour for all four.
@@ -1660,6 +1680,7 @@ Cluster (for example minikube in Codespaces):
 - [ ] A5 Forgot password
 - [ ] A6 Two-factor
 - [ ] A7 Delete an organization
+- [ ] A8 Only some clusters
 
 **Signing in with Okta**
 - [ ] S1 Sign in through Okta

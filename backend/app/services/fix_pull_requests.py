@@ -30,7 +30,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.agent.push_agent import parse_k8s_cpu_cores, parse_k8s_memory_mb
+from app.core.cluster_access import allowed_clusters
 from app.core.egress import validate_outbound_url
+from app.core.rbac import scoped_query
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.services import git_repository
@@ -247,9 +249,10 @@ def _reported_issue(telemetry: dict[str, Any], namespace: str, pod: str) -> dict
     )
 
 
-def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
-    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
-    if act is None or act.org_id != org_id:
+def _fix_of(db: Session, action_id: str, user: UserDB) -> _Fix:
+    org_id = user.org_id
+    act = scoped_query(db, RemediationActionDB, user).filter(RemediationActionDB.id == action_id).first()
+    if act is None:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     cluster = db.query(ClusterDB).filter(ClusterDB.id == act.cluster_id).first()
     if act.pull_request_url:
@@ -285,9 +288,11 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
     if back and act.status == "COMPLETED":
         back = replace(back, worked=True)  # the fix ran, and with that version the error was gone
     others = db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id, ClusterDB.is_mock.is_(False), ClusterDB.id != cluster.id).first()
+    # Somebody limited to chosen clusters isn't shown whether there are others: there may be.
+    others = others is not None or allowed_clusters(user) is not None
     return _Fix(
         id=act.id, cluster_id=cluster.id, action=action, namespace=namespace, target=target, size=size, ran=act.status in _RAN, came_back=act.status == "REGRESSED",
-        cluster_name=cluster.name or cluster.id, other_clusters=others is not None,
+        cluster_name=cluster.name or cluster.id, other_clusters=others,
         # Once the fix ran this is the raised one: raising it again would be another fix.
         runs_now_mb=limit if isinstance(limit, (int, float)) and act.status not in _RAN else None,
         asks_now={k: v for k, v in asks.items() if isinstance(v, (int, float))},
@@ -497,7 +502,7 @@ def preview_pull_request_service(db: Session, *, action_id: str, user: UserDB) -
 
     `elsewhere`: the cluster's other repositories that declare the app too, so that somebody can choose. `not_read`: those of
     which it isn't known."""
-    fix = _fix_of(db, action_id, user.org_id)
+    fix = _fix_of(db, action_id, user)
     repos = _repositories_for(db, user.org_id, fix.cluster_id)
     db.rollback()  # a slow Git server can take many seconds: meanwhile the connection is free for others
     places = _look_in(repos, fix)
@@ -518,7 +523,7 @@ def open_pull_request_service(
 ) -> dict[str, Any]:
     """Pushes the change that was shown (`digest`) for a repository as a new branch and opens the pull request."""
     org_id, user_id, email = user.org_id, user.id, user.email
-    fix = _fix_of(db, action_id, org_id)
+    fix = _fix_of(db, action_id, user)
     repo, *others = _repositories_for(db, org_id, fix.cluster_id, repository_id)
     if others:
         raise HTTPException(status_code=409, detail="This cluster has several repositories. Say which one gets the pull request.")

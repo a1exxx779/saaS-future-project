@@ -138,7 +138,7 @@ function SendToGitDialog({ fix, decisions, onClose }: DialogProps) {
               and merges it into <code>{shown.base}</code>.
             </p>
             {shown.check_cluster && (
-              <p className="zq-git-check">Your organization has several clusters. Check that this repository is the one for <strong>{shown.check_cluster}</strong>.</p>
+              <p className="zq-git-check">Your organization may have other clusters. Check that this repository is the one for <strong>{shown.check_cluster}</strong>.</p>
             )}
             <h3>{shown.title}</h3>
             {shown.files.map((file) => <FileChange key={file.path} file={file} />)}

@@ -58,6 +58,9 @@ class OrgInviteCreate(BaseModel):
     email: Optional[str] = None
     role: str = "viewer"
     expires_hours: int = 72
+    # The clusters the new member may see; only used with `all_clusters` off.
+    all_clusters: bool = True
+    cluster_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
 class NewOrgInviteCreate(BaseModel):
@@ -69,6 +72,9 @@ class NewOrgInviteCreate(BaseModel):
 class OrgMemberUpdate(BaseModel):
     role: Optional[str] = None
     is_active: Optional[bool] = None
+    # Which clusters the member may see: all, or (`all_clusters` off) those in `cluster_ids`. Left out: as it is.
+    all_clusters: Optional[bool] = None
+    cluster_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
 class OrgOidcConfigUpdate(BaseModel):
@@ -135,6 +141,7 @@ class UserResponse(BaseModel):
     role: str = "admin"
     created_at: Optional[str] = None
     mfa_enabled: bool = False
+    limited_to_clusters: bool = False  # an admin chose which clusters they see; every list holds only those
     can_invite_organizations: bool = False  # runs this server (OPERATOR_EMAILS), so may invite new customers
 
     @field_validator("created_at", mode="before")

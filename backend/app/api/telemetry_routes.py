@@ -21,6 +21,7 @@ from app.api.auth import require_stream_user
 from app.config import settings
 from app.core.action_signing import ed25519_signature_fields
 from app.core.cache import response_cache
+from app.core.cluster_access import allowed_clusters, event_for
 from app.core.observability import metrics_registry
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.security import validate_k8s_name
@@ -404,15 +405,18 @@ broadcaster = EventBroadcaster()
 STREAM_ACCOUNT_CHECK_SECONDS = 15
 
 
-def _may_keep_streaming(user_id: str, org_id: str, opened_at_version: int) -> bool:
+def _may_keep_streaming(user_id: str, org_id: str, opened_at_version: int, allowed: Optional[frozenset[str]] = None) -> bool:
     try:
         with SessionLocal() as db:
-            row = db.query(UserDB.is_active, UserDB.org_id, UserDB.session_version).filter(UserDB.id == user_id).first()
+            user = db.query(UserDB).filter(UserDB.id == user_id).first()
     except SQLAlchemyError as exc:
         # The stream ends and the browser opens a new one, which is checked again.
         logging.getLogger(__name__).warning("Ending a live stream: its account couldn't be checked (%s)", type(exc).__name__)
         return False
-    return row is not None and row[0] is not False and row[1] == org_id and row[2] == opened_at_version
+    return (
+        user is not None and user.is_active is not False and user.org_id == org_id and user.session_version == opened_at_version
+        and allowed_clusters(user) == allowed
+    )
 
 
 def _give_back_session(_user: UserDB = Depends(require_stream_user), db: Session = Depends(get_db)) -> None:
@@ -430,6 +434,7 @@ async def stream_live_telemetry_events(
 ):
     """Server-Sent Events (SSE) stream of real-time, org-scoped cluster telemetry updates."""
     user_org_id, user_id, opened_at_version = user.org_id, getattr(user, "id", None), session_version(user)
+    allowed = allowed_clusters(user)
     queue = broadcaster.subscribe()
 
     async def event_generator():
@@ -450,15 +455,18 @@ async def stream_live_telemetry_events(
                 if max_events and count >= max_events:
                     break
                 # The token was checked when the stream opened; a user suspended or removed since then, or whose
-                # password changed, loses it too.
+                # password changed, loses it too. One who may see other clusters now gets a new one.
                 if time.monotonic() - checked_at >= STREAM_ACCOUNT_CHECK_SECONDS:
-                    if not await run_in_threadpool(_may_keep_streaming, user_id, user_org_id, opened_at_version):
+                    if not await run_in_threadpool(_may_keep_streaming, user_id, user_org_id, opened_at_version, allowed):
                         break
                     checked_at = time.monotonic()
                 try:
                     event_data = await asyncio.wait_for(queue.get(), timeout=12.0)
                     evt_org = event_data.get("org_id") if isinstance(event_data, dict) else None
                     if evt_org != user_org_id:  # an event without an organization is nobody's, not everyone's
+                        continue
+                    event_data = event_for(allowed, event_data)
+                    if event_data is None:
                         continue
                     count += 1
                     yield f"data: {json.dumps(event_data)}\n\n"

@@ -7,6 +7,7 @@ These are baseline engineering requirements. Apply controls proportionally to th
 - Enforce tenant authorization on the server for every tenant-scoped read and write.
 - Derive tenant identity from a trusted authenticated context, not an untrusted request field alone.
 - Test cross-tenant access attempts, including object identifiers, nested resources, exports, background jobs, caches, and search.
+- A member can be limited to some clusters of their organization. Enforce it like tenancy, and test a limited member on every new route, cache, export, live update and background answer (`agents/PROJECT_CONTEXT.md`, Tenant isolation).
 - Avoid leaking tenant existence or sensitive metadata through errors, timing, logs, or analytics.
 
 ## Customer cluster access (ZELQORA)

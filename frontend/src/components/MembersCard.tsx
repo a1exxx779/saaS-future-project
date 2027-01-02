@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Pencil, RotateCcw } from 'lucide-react';
 import { request } from '../api/request';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { Answer } from '../hooks/useAnswer';
 import { useLocalTable } from '../hooks/useLocalTable';
 import type { TriggerToast } from '../hooks/useToast';
+import { clustersText } from '../utils/clusterAccess';
+import type { ClusterAccess } from '../utils/clusterAccess';
 import { messageOf } from '../utils/incidents';
 import { ROLE_NAMES } from '../utils/roles';
 import type { Role } from '../utils/roles';
@@ -13,10 +15,11 @@ import type { SortValue } from '../utils/sortRows';
 import ConfirmButton from './ConfirmButton';
 import FleetTable from './FleetTable';
 import type { Column } from './FleetTable';
+import MemberClustersForm from './MemberClustersForm';
 import { WHO } from './PagePanel';
 import StateBadge from './StateBadge';
 
-export interface Member {
+export interface Member extends ClusterAccess {
   id: string;
   email: string;
   full_name?: string | null;
@@ -33,6 +36,8 @@ export interface MembersCardProps {
   /** Who is signed in: they can't remove or suspend themselves. */
   userId?: string;
   members: Answer<{ members?: Member[] }>;
+  /** Every cluster of the organization, to choose from. */
+  clusters: FleetCluster[];
   triggerToast?: TriggerToast;
   /** Beside the title. */
   actions?: ReactNode;
@@ -42,13 +47,21 @@ const MEMBERS = '/api/v1/org/members';
 const NONE: FleetCluster[] = [];
 const ROLES = Object.keys(ROLE_NAMES) as Role[];
 const nameOf = (m: Member) => m.full_name || m.email;
+const buttonOf = (m: Member) => `clusters-of-${m.id}`;
 const SORT_BY: Record<string, (m: Member) => SortValue> = {
   name: nameOf, role: (m) => -ROLES.indexOf(m.role), state: (m) => (m.is_active ? 1 : 0), mfa: (m) => (m.mfa_enabled ? 1 : 0),
 };
 
 /** Who belongs to the organization, and what they may do. */
-export default function MembersCard({ userId, members, triggerToast, actions }: MembersCardProps) {
+export default function MembersCard({ userId, members, clusters, triggerToast, actions }: MembersCardProps) {
   const [busy, setBusy] = useState('');
+  /** Whose clusters are being chosen. */
+  const [choosing, setChoosing] = useState<Member | null>(null);
+  const chose = useRef<string | null>(null);
+  useEffect(() => {
+    if (!choosing && chose.current) document.getElementById(chose.current)?.focus(); // the form that had the focus is gone
+    chose.current = choosing && buttonOf(choosing);
+  }, [choosing]);
   const rows = members.data ? members.data.members || [] : null;
   const { sort, onSort, page } = useLocalTable(rows, SORT_BY, { key: 'name', desc: false }, 20);
 
@@ -97,6 +110,18 @@ export default function MembersCard({ userId, members, triggerToast, actions }: 
         </select>
       )),
     },
+    {
+      key: 'clusters', title: 'Clusters', cell: (m) => (
+        <div className="zq-row-actions">
+          <span>{clustersText(m, clusters)}</span>
+          {m.role !== 'admin' && (
+            <button id={buttonOf(m)} type="button" className="btn btn-secondary zq-btn-sm" disabled={busy === m.id} aria-label={`Choose the clusters ${nameOf(m)} sees`} onClick={() => setChoosing(m)}>
+              <Pencil size={12} aria-hidden="true" /> Choose
+            </button>
+          )}
+        </div>
+      ),
+    },
     { key: 'state', title: 'State', sort: 'asc', cell: (m) => <StateBadge health={m.is_active ? 'healthy' : 'offline'}>{m.is_active ? 'Active' : 'Suspended'}</StateBadge> },
     {
       key: 'mfa', title: 'Two-factor', sort: 'asc', cell: (m) => (
@@ -126,9 +151,20 @@ export default function MembersCard({ userId, members, triggerToast, actions }: 
   return (
     <FleetTable
       title="Members" name="members" clusters={NONE} list={{ ...page, error: members.error, reload: members.reload }} columns={columns} rowKey={(m) => m.id} sort={sort} onSort={onSort}
-      note="The people in your organization, and the role that decides what each of them may do. Suspend keeps somebody out until you let them back in; Remove deletes their account." who={WHO.admins}
+      note="The people in your organization, what each of them may do, and with which clusters. Suspend keeps somebody out until you let them back in; Remove deletes their account." who={WHO.admins}
       empty="No members." expected={3}
       above={(
+        <>
+        {choosing && (
+          <MemberClustersForm
+            key={choosing.id} url={urlOf(choosing)} name={nameOf(choosing)} access={choosing} clusters={clusters} onCancel={() => setChoosing(null)}
+            onSaved={async () => {
+              triggerToast?.(`The clusters ${choosing.email} sees were changed.`, 'success');
+              await members.reload();
+              setChoosing(null);
+            }}
+          />
+        )}
         <details className="zq-inc-more">
           <summary>What each role may do</summary>
           <ul className="zq-roles">
@@ -136,7 +172,9 @@ export default function MembersCard({ userId, members, triggerToast, actions }: 
             <li><strong>{ROLE_NAMES.operator}</strong>: also connects clusters, and runs and approves fixes.</li>
             <li><strong>{ROLE_NAMES.admin}</strong>: also manages the organization: people, sign-in, rules, AI and data.</li>
           </ul>
+          <p>A viewer or an operator can be limited to chosen clusters. Everything they see is then only about those, and they can’t connect another one.</p>
         </details>
+        </>
       )}
     >
       {actions}

@@ -41,6 +41,8 @@ export interface UserResponse {
   org_id: string;
   role: UserRole;
   created_at?: string | null;
+  /** An admin chose which clusters they see. */
+  limited_to_clusters?: boolean;
   /** Runs this server, so may invite new customers. */
   can_invite_organizations?: boolean;
 }
@@ -403,6 +405,7 @@ export interface OrgPlan {
   plan: string | null;
   name: string | null;
   limits: { clusters: number | null; nodes: number | null; users: number | null };
+  /** Admins get every figure; somebody limited to chosen clusters gets null for the first two, and isn't shown this page. */
   usage: { clusters: number; nodes: number; users: number; open_invites: number };
 }
 

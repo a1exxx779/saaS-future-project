@@ -15,7 +15,7 @@ from app.db.models import UserDB
 from app.services.audit import get_client_ip
 from app.services.connected_repositories import (
     connect_repository_service,
-    list_repositories_service,
+    list_repositories_for,
     remove_repository_service,
     update_repository_service,
 )
@@ -99,7 +99,7 @@ def open_remediation_pull_request(
 @router.get("/gitops/repositories")
 def list_gitops_repositories(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     """The connected Git repositories, without their access tokens."""
-    return list_repositories_service(db, user.org_id)
+    return list_repositories_for(db, user)
 
 
 @router.post("/gitops/repositories")
