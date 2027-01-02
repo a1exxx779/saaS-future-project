@@ -20,6 +20,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.public_routes import PREFIX as PUBLIC_API_PREFIX
+from app.api.public_routes import router as public_router
 from app.api.routes import router
 from app.core.action_signing import check_action_signing_config, signing_public_key
 from app.core.body_limit import BodySizeLimitMiddleware
@@ -106,9 +108,12 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
 #   push_ip      agent telemetry pushes from one IP, whatever the token: many agents can share a NAT address
 #   push_denied  pushes from one IP refused for a missing or invalid token; past this, that IP's pushes get 429
 #   scim         an identity provider's SCIM requests, per SCIM token
+#   public       an organization's own scripts on the public API, per API key
+#   public_ip    requests to the public API from one IP, whatever the key
 #   scim_ip      SCIM requests from one IP, whatever the token: one provider serves many organizations from one address
 DEFAULT_RATE_LIMITS = {
     "auth": 30, "api": 600, "push": 120, "push_ip": 6000, "push_denied": 30, "scim": 1500, "scim_ip": 6000,
+    "public": 120, "public_ip": 600,
 }
 RATE_LIMITS = dict(DEFAULT_RATE_LIMITS)
 RATE_LIMIT_WINDOW_SECONDS = 60
@@ -241,6 +246,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 return _too_many_requests()
             return await call_next(request)
 
+        if path.startswith(f"{PUBLIC_API_PREFIX}/"):
+            token = (request.headers.get("authorization") or "").strip()
+            public_key = "key-" + hashlib.sha256(token.encode()).hexdigest()[:32]
+            if await self._hit(client_ip, "public_ip") or await self._hit(public_key, "public"):
+                refused = _too_many_requests()
+                refused.headers["Retry-After"] = str(RATE_LIMIT_WINDOW_SECONDS)
+                return refused
+            return await call_next(request)
+
         # /auth/saml/providers only says whether SAML is on, and the sign-in dialog asks while the organization is typed:
         # it doesn't use up the sign-in limit, which everyone behind one office address shares.
         is_auth_route = path != "/api/v1/auth/saml/providers" and any(
@@ -303,6 +317,10 @@ tags_metadata = [
     {
         "name": "auth",
         "description": "Sign-in, roles and agent tokens.",
+    },
+    {
+        "name": "public",
+        "description": "What an organization's own scripts read with an API key (docs/PUBLIC_API.md).",
     },
     {
         "name": "system",
@@ -379,6 +397,8 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api/v1")
+# For customers' own scripts, with an API key: kept apart because it is a promise, and the rest can change.
+app.include_router(public_router, prefix=PUBLIC_API_PREFIX, tags=["public"])
 
 
 WEBSITE_DIR = website_dir()

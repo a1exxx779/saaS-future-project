@@ -13,6 +13,7 @@ from app.core.rbac import scoped_query
 from app.core.time_utils import format_utc_iso, parse_utc_datetime, utc_now
 from app.db.models import (
     AlertDestinationDB,
+    ApiKeyDB,
     AuditLogDB,
     ClusterDB,
     GitRepositoryDB,
@@ -75,6 +76,7 @@ _AUDIT_FIELDS = (
 )
 _MEMBER_FIELDS = ("id", "email", "full_name", "role", "cluster_ids_json", "team_access_json", "is_active", "mfa_enabled", "created_at")
 _GROUP_FIELDS = ("id", "name", "role", "cluster_ids_json", "created_at")  # also a team's
+_KEY_FIELDS = ("id", "name", "cluster_ids_json", "created_by", "created_at", "expires_at", "last_used_at")
 _INVITE_FIELDS = ("id", "email", "role", "cluster_ids_json", "created_by", "created_at", "expires_at", "used_at")
 
 _ROWS_AT_A_TIME = 1000
@@ -107,6 +109,7 @@ _EXPORT_SECTIONS: tuple[tuple[str, Any, Any, Callable[[Any], dict[str, Any]]], .
     ("members", UserDB, UserDB.created_at, _fields(_MEMBER_FIELDS)),
     ("groups", ScimGroupDB, ScimGroupDB.created_at, _fields(_GROUP_FIELDS)),
     ("teams", TeamDB, TeamDB.created_at, _fields(_GROUP_FIELDS)),
+    ("api_keys", ApiKeyDB, ApiKeyDB.created_at, _fields(_KEY_FIELDS)),
     ("invites", OrgInviteDB, OrgInviteDB.created_at, _fields(_INVITE_FIELDS)),
     ("runbooks", RunbookDB, RunbookDB.name, runbook_view),
     ("alert_destinations", AlertDestinationDB, AlertDestinationDB.created_at, destination_view),

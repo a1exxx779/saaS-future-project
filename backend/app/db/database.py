@@ -238,7 +238,7 @@ def _ensure_dev_organizations() -> None:
 
     from sqlalchemy import inspect
 
-    from app.db.models import OrganizationDB, PendingSignupDB, ScimTokenDB, TeamDB, TeamMemberDB
+    from app.db.models import ApiKeyDB, OrganizationDB, PendingSignupDB, ScimTokenDB, TeamDB, TeamMemberDB
     from app.services.organizations import SYSTEM_ORGANIZATIONS
 
     inspector = inspect(engine)
@@ -247,8 +247,8 @@ def _ensure_dev_organizations() -> None:
     OrganizationDB.__table__.create(bind=engine, checkfirst=True)
     ScimTokenDB.__table__.create(bind=engine, checkfirst=True)  # migration 026
     PendingSignupDB.__table__.create(bind=engine, checkfirst=True)  # migration 027
-    for team_table in (TeamDB.__table__, TeamMemberDB.__table__):  # migration 041
-        team_table.create(bind=engine, checkfirst=True)
+    for new_table in (TeamDB.__table__, TeamMemberDB.__table__, ApiKeyDB.__table__):  # migrations 041 and 042
+        new_table.create(bind=engine, checkfirst=True)
     has_plan = "plan" in {c["name"] for c in inspect(engine).get_columns("organizations")}
     with engine.begin() as conn:
         if not has_plan:  # migration 025

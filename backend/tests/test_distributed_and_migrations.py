@@ -75,7 +75,7 @@ def test_alembic_configuration_validity(tmp_path, monkeypatch):
     cfg = Config(alembic_ini_path)
     script = ScriptDirectory.from_config(cfg)
     head_rev = script.get_current_head()
-    assert head_rev == "041_teams"
+    assert head_rev == "042_api_keys"
 
     # Verify the full migration chain applies cleanly on a fresh SQLite DB
     db_file = tmp_path / "alembic_e2e_test.db"

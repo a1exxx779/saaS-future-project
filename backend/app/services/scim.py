@@ -23,7 +23,7 @@ from datetime import timedelta
 from typing import Any, Iterator, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,7 @@ from app.services.audit import record_audit_event
 from app.services.oidc_service import get_org_oidc_config_raw
 from app.services.org_admin_service import (
     VALID_ROLES,
+    active_admin_emails,
     delete_member,
     follow_changed_email,
     refuse_losing_last_admin,
@@ -115,10 +116,7 @@ def settings_view(db: Session, org_id: str) -> dict[str, Any]:
     rows = db.query(ScimTokenDB).filter(ScimTokenDB.org_id == org_id).order_by(ScimTokenDB.created_at.asc()).all()
     address = base_url()
     configs = active_sso(db, org_id)
-    admins = db.query(UserDB.email).filter(
-        UserDB.org_id == org_id, UserDB.role == "admin", or_(UserDB.is_active.is_(None), UserDB.is_active.is_(True))
-    )
-    active_admins = {email.lower() for (email,) in admins}
+    active_admins = active_admin_emails(db, org_id)
     return {
         "base_url": address,
         "problem": None if address else "The operator must set SAML_SP_BASE_URL to this service's public https address first.",

@@ -82,7 +82,7 @@ export const NAV_MENU: NavEntry[] = [
       { id: 'alerts', title: 'Alerts', keywords: 'slack teams discord email webhook pagerduty notifications sound', icon: Bell },
       { id: 'ai', title: 'AI and data sources', keywords: 'ai key model claude openai prometheus loki', icon: Bot, needs: 'admin' },
       { id: 'plan', title: 'Plan', keywords: 'limits places clusters nodes users', icon: Package, needs: 'admin' },
-      { id: 'data', title: 'Your data', keywords: 'retention export import download delete organization remove all clusters', icon: Database },
+      { id: 'data', title: 'Your data', keywords: 'api key keys script retention export import download delete organization remove all clusters', icon: Database },
       { id: 'server', title: 'This server', keywords: 'new customers operator problems encryption key', icon: HardDrive, needs: 'server' },
     ],
   },

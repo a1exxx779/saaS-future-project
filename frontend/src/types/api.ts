@@ -494,6 +494,21 @@ export interface IdpGroup {
 }
 
 /** A team an admin made here: `GET /api/v1/org/teams`. */
+/** A key for the organization's own scripts: GET /api/v1/org/api-keys. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  /** Its last 4 characters. */
+  hint: string;
+  all_clusters: boolean;
+  cluster_ids: string[];
+  created_by?: string | null;
+  creator_is_admin: boolean;
+  created_at: string;
+  expires_at: string;
+  last_used_at?: string | null;
+}
+
 export interface Team {
   id: string;
   name: string;

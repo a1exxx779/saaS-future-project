@@ -290,7 +290,7 @@ def test_every_route_is_reviewed():
     """A new route that a viewer or operator can call needs an entry in REVIEWED that says what a limited member gets."""
     theirs = {
         f"{m} {r.path.removeprefix(API)}" for m, r in ROUTES
-        if (m, r.path) not in PUBLIC_ROUTES and not r.path.startswith(f"{API}/scim/") and _min_role(r) != "admin"
+        if (m, r.path) not in PUBLIC_ROUTES and not r.path.startswith((f"{API}/scim/", "/api/public/")) and _min_role(r) != "admin"
     }
     assert sorted(theirs - set(REVIEWED)) == [], "say in REVIEWED what somebody limited to chosen clusters gets from it"
     assert sorted(set(REVIEWED) - theirs) == [], "these routes no longer exist, or are for admins only now"

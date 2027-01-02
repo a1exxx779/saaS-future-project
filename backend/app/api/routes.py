@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.alert_routes import router as alert_router
+from app.api.api_key_routes import router as api_key_router
 from app.api.audit_export_routes import router as audit_export_router
 from app.api.auth import org_router, require_current_user
 from app.api.auth import router as auth_router
@@ -29,6 +30,7 @@ router.include_router(auth_router, prefix="/auth", tags=["auth"])
 router.include_router(org_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(org_data_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(org_group_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
+router.include_router(api_key_router, prefix="/org", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(operator_router, prefix="/operator", tags=["auth"], dependencies=[Depends(require_current_user)])
 router.include_router(cluster_public_router, tags=["health"])
 # Called by identity providers: every route takes a SCIM token, not a user's session
