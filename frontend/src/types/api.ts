@@ -194,6 +194,8 @@ export interface FixPlan {
   target_size?: string | null;
   /** No fix yet, but there may be one in a few minutes: the agent is still measuring what the app uses. */
   measuring?: boolean;
+  /** This fix ran and the problem is still there: it helps only after somebody removed the cause. */
+  already_tried?: boolean;
 }
 
 /** Expected effect of restarting a workload on its users (backend/app/services/restart_impact.py). */

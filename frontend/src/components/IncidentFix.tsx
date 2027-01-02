@@ -64,7 +64,9 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
   const { automatic, action, label } = classifyRemediationAction(planned);
   const waits = latest?.status === 'PENDING_APPROVAL';
   const rejected = latest?.status === 'REJECTED' && incident.status === 'ACTIVE';
-  const nextTitle = rejected && canAct && latest.action_type === action ? 'You can still send it' : latest ? 'What ZELQORA would do next' : 'What ZELQORA would do';
+  // It is still possible, but no longer the next thing to do.
+  const tried = Boolean(planned?.fix_plan?.already_tried);
+  const nextTitle = tried ? 'What to do next' : rejected && canAct && latest.action_type === action ? 'You can still send it' : latest ? 'What ZELQORA would do next' : 'What ZELQORA would do';
   const manualTitle = planned?.fix_plan?.measuring ? 'No fix yet. ZELQORA is still measuring' : 'No safe automatic fix. What to do';
 
   const demo = Boolean(incident.pod_report?.is_demo);
@@ -119,7 +121,7 @@ export default function IncidentFix({ incident, canAct, onChanged, triggerToast 
                   : `The button sends it to ${incident.cluster_name}. If that cluster’s rules ask for an approval, it waits for one first.`}
               </p>
               <div className="zq-inc-actions">
-                <button type="button" className="btn btn-primary" aria-describedby="fix-sends" onClick={() => send(planned)} disabled={sending}>
+                <button type="button" className={`btn ${tried ? 'btn-secondary' : 'btn-primary'}`} aria-describedby="fix-sends" onClick={() => send(planned)} disabled={sending}>
                   <Zap size={15} aria-hidden="true" /> {sending ? 'Sending the fix…' : label}
                 </button>
               </div>

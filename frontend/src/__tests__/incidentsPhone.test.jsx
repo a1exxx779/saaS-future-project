@@ -110,6 +110,7 @@ describe('the open fix', () => {
     ['waits in Git', { fixes: [fix('PULL_REQUEST')] }, { name: 'Raise the memory limit', state: 'Waiting in Git' }],
     ['is proposed', { pod_report: report(PLAN) }, { name: 'Raise the memory limit', state: 'Proposed fix' }],
     ['is proposed again after one that failed', { fixes: [fix('FAILED')], pod_report: report(PLAN) }, { name: 'Raise the memory limit', state: 'Proposed fix' }],
+    ['was tried in vain', { fixes: [fix('FAILED')], pod_report: report({ ...PLAN, already_tried: true }) }, { name: 'What to do', state: 'The last try didn’t help' }],
     ['is for somebody to do', { pod_report: report(byHand) }, { name: 'What to do', state: 'No safe automatic fix' }],
     ['comes from a report that is out of date', { pod_report: report(PLAN, { out_of_date: true }) }, { name: 'Raise the memory limit', state: 'Proposed fix, from the last report' }],
     ['is still being measured', { pod_report: report(measuring) }, null],

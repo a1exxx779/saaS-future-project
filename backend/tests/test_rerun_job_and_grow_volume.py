@@ -318,6 +318,10 @@ def test_a_run_that_fails_again_is_the_same_problem(world):
     assert list(issues) == ["migrate"] and world.open_incidents() == {"migrate"}, "one incident, under the first job's name"
     assert "Its last 2 runs failed, the last one is migrate-rerun-" in issues["migrate"]["message"]
     assert issues["migrate"]["job"]["name"].startswith("migrate-rerun-")
+    # What to do now isn't the same as before the first try.
+    plan = plan_fix(issues["migrate"])
+    assert plan["already_tried"] is True and plan["action"] == "rerun_job"
+    assert plan["fix"].startswith("It was run again and failed too. Remove the cause first: its log shows it.")
 
     # Not proposed again: somebody has to look at the cause first. A person can start it, under a name of the same length.
     world.scan()
@@ -580,6 +584,29 @@ def test_a_copy_that_would_fail_the_same_way_isnt_offered(reason, scheduled, off
     issue = {"pod_name": "j", "namespace": NS, "status": "CronJobFailed" if scheduled else "JobFailed", "last_reason": reason,
              "job": {"name": "j", "still_trying": False, "helm_hook": False, "rerun": "ok"}}
     assert (plan_fix(issue)["action"] == "rerun_job") is offered
+
+
+LONG = "nightly-export-of-all-orders-to-the-data-warehouse"
+
+
+@pytest.mark.parametrize("name, run, tried", [
+    ("migrate", agent.rerun_name("migrate", "act-1"), True),
+    (LONG, agent.rerun_name(LONG, "act-1"), True),  # the agent shortens it
+    ("migrate", "migrate", False),
+    ("migrate-rerun-0a1b2c3d", "migrate-rerun-0a1b2c3d", False),  # the job's own name, not a run of another one
+    ("migrate", "other-rerun-0a1b2c3d", False),
+    ("migrate", "migrate-rerun-today", False),
+    ("migrate", None, False),
+])
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_a_job_that_was_run_again_in_vain_needs_its_cause_removed(name, run, tried, scheduled):
+    issue = {"pod_name": name, "namespace": NS, "status": "CronJobFailed" if scheduled else "JobFailed", "last_reason": "Error (exit code 3)",
+             "job": {"name": run, "still_trying": False, "helm_hook": False, "rerun": "ok"}}
+    plan = plan_fix(issue)
+    assert plan["action"] == "rerun_job" and plan["needs_approval"] is True  # still possible: the cause may be gone by now
+    assert plan["already_tried"] is tried
+    assert plan["fix"].startswith("It was run again and failed too.") is tried
+    assert "safe to run twice" in plan["fix"] and ("cause first" in plan["fix"]) is (tried or scheduled)
 
 
 @pytest.mark.parametrize("schedule, spec, often", [
