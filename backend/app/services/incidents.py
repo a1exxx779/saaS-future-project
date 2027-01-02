@@ -17,12 +17,20 @@ from app.db.models import IncidentDB
 # The issues that aren't a failing pod's (agent 1.19.0+), and what kubectl calls the thing their `pod_name` names.
 # Routes: an Ingress or a Gateway API route that points to a missing Service or port (agent 1.27.0+).
 ROUTES = {"IngressWithoutService": "ingress", "HTTPRouteWithoutService": "httproute", "GRPCRouteWithoutService": "grpcroute"}
-NOT_PODS = {"JobFailed": "job", "CronJobFailed": "cronjob", "VolumeAlmostFull": "pvc", "ServiceWithoutPods": "service", **ROUTES}
+# A certificate that expires (agent 1.28.0+): cert-manager's, or the one an Ingress or Gateway shows. Istio and Knative have a
+# "gateway" and a "certificate" too, so kubectl needs the full names.
+CERTIFICATES = {
+    "CertificateNotRenewed": "certificates.cert-manager.io",
+    "IngressCertificateExpires": "ingress",
+    "GatewayCertificateExpires": "gateways.gateway.networking.k8s.io",
+}
+NOT_PODS = {"JobFailed": "job", "CronJobFailed": "cronjob", "VolumeAlmostFull": "pvc", "ServiceWithoutPods": "service", **ROUTES, **CERTIFICATES}
 
 
 _WORDS = {
     "JobFailed": "Job", "CronJobFailed": "Scheduled job", "VolumeAlmostFull": "Volume", "ServiceWithoutPods": "Service",
     "IngressWithoutService": "Ingress", "HTTPRouteWithoutService": "HTTP route", "GRPCRouteWithoutService": "gRPC route",
+    "CertificateNotRenewed": "Certificate", "IngressCertificateExpires": "Ingress", "GatewayCertificateExpires": "Gateway",
 }
 
 
@@ -33,9 +41,9 @@ def what_fails(issue_type: Optional[str]) -> str:
 
 def another_thing(issue_type: Optional[str], status: Optional[str]) -> bool:
     """Whether an open incident of this type is about something else than an issue with this status under the same name, such
-    as a Service and its Ingress. Not when either may be a pod: an alert opens incidents with types of its own."""
-    kinds = NOT_PODS.get(issue_type or ""), NOT_PODS.get(status or "")
-    return None not in kinds and kinds[0] != kinds[1]
+    as a Service and its Ingress, or an Ingress and its certificate. Not when either may be a pod: an alert opens incidents
+    with types of its own."""
+    return issue_type in NOT_PODS and status in NOT_PODS and issue_type != status
 
 
 _DIAGNOSIS = re.compile(r"\s*\[AI Root Cause: ([\s\S]*)\]\s*$")

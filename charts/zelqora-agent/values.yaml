@@ -26,6 +26,12 @@ unreadyAfterSeconds: ""
 initAfterSeconds: ""
 # Seconds a Service may lead to no ready pod, or an Ingress or route to a missing Service, before it is reported (300 when empty).
 serviceAfterSeconds: ""
+# How many days before it expires a certificate is reported (21 when empty). One that is valid for less than 84 days is reported
+# when a quarter of its time is left, if that is later.
+certificateExpiresDays: ""
+# The agent opens the HTTPS addresses of your Ingresses and Gateways from inside the cluster, about once an hour, to read when
+# their certificates expire. It sends nothing to them. With false it opens none, and only knows the dates that cert-manager gives.
+checkAddressCertificates: true
 # How full a volume may get, in percent, before it is reported (90 when empty; 50 to 99).
 volumeFullPercent: ""
 # The ZELQORA server's public key for signed fixes, from Add cluster or the server's /api/v1/system/status.

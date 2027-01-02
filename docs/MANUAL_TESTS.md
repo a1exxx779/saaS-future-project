@@ -47,6 +47,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [F15](#f15-a-startup-step-that-never-finishes) A startup step that never finishes | real cluster | not yet |
 | [F16](#f16-a-service-that-leads-to-no-pod) A Service that leads to no pod | real cluster | January 2027 |
 | [F17](#f17-a-web-address-that-leads-nowhere) A web address that leads nowhere | real cluster | not yet |
+| [F18](#f18-a-certificate-that-expires) A certificate that expires | real cluster | not yet |
 | **Decisions and rules** | | |
 | [D1](#d1-approve-after-a-dry-run) Approve after a dry run | real cluster | partly, December 2026 |
 | [D2](#d2-reject) Reject | partly | December 2026 |
@@ -144,6 +145,8 @@ Every test below works either way. "Approve the fix" means: open **Approvals**, 
 | An init container that doesn't finish | 15 minutes |
 | A Service that leads to no ready pod | 5 minutes |
 | An Ingress or route to a missing Service or port | 5 minutes |
+| A certificate that expires within 21 days | the next report, but a changed one can take an hour |
+| The incident of a certificate closes | within 5 minutes after the new one is in use |
 | A crash incident closes by itself | after the pod ran 5 minutes without a crash |
 | ZELQORA watches an app after a fix | 15 minutes |
 | A fix nobody decides on expires | after 24 hours |
@@ -793,6 +796,57 @@ kubectl -n shop set selector service/store app=stoer
 After 5 minutes there is one new incident, for the Service `store`. It names the addresses `good.example.com/` and `store.example.com/`, and their Ingresses get none.
 
 **Clean up:** `kubectl -n shop delete deployment/store service/store ingress/store-typo ingress/store-port ingress/store-good`
+
+### F18. A certificate that expires
+
+Needs agent 1.28.0 or newer ([C5](#c5-update-the-agent)), and a program that answers for Ingresses. On minikube this turns one on:
+
+```bash
+minikube addons enable ingress
+sudo apt-get update && sudo apt-get install -y faketime
+```
+
+**Do:** make a certificate for 90 days that already has 80 of them behind it, and use it for an address:
+
+```bash
+faketime '80 days ago' openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN=secure.example.com" -addext "subjectAltName=DNS:secure.example.com" -keyout old.key -out old.crt
+kubectl -n shop create secret tls secure-tls --cert=old.crt --key=old.key
+kubectl -n shop create deployment secure --image=nginx:alpine --port=80
+kubectl -n shop expose deployment secure --port=80
+kubectl -n shop create ingress secure --class=nginx --rule="secure.example.com/*=secure:80,tls=secure-tls"
+```
+
+**You should see**
+
+- After a minute or so, `kubectl -n shop get ingress secure` shows an address. Until then, the cluster's **Pods** tab names `secure.example.com` under **Not checked in this cluster**.
+- Within about 5 minutes after that, an incident for the Ingress `secure`: `secure.example.com` shows a certificate that expires in 10 days, with the exact date, and its Secret is `secure-tls`.
+- No button that runs a fix.
+
+**Then:** replace the certificate with a new one. The incident closes within about 5 minutes:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN=secure.example.com" -addext "subjectAltName=DNS:secure.example.com" -keyout new.key -out new.crt
+kubectl -n shop create secret tls secure-tls --cert=new.crt --key=new.key --dry-run=client -o yaml | kubectl apply -f -
+```
+
+To wait only 30 seconds instead of 5 minutes, stop the agent, run `export CERTIFICATE_RECHECK_SECONDS=30` in its terminal, and start it again there.
+
+**Then a certificate that cert-manager can't get.** Stop the agent, run `export CERTIFICATE_AFTER_SECONDS=60` (an hour otherwise), and start it again. Install cert-manager and ask for a certificate from an issuer that doesn't exist:
+
+```bash
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml
+kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=180s
+kubectl apply -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: nobody, namespace: shop}
+spec: {secretName: nobody, dnsNames: [nobody.example.com], issuerRef: {name: missing}}
+YAML
+```
+
+The agent looks for cert-manager every 10 minutes, so start it again once more if you don't want to wait. Then, after about a minute, there is an incident for the Certificate `nobody`: cert-manager hasn't issued it yet, and what cert-manager says about it.
+
+**Clean up:** `kubectl -n shop delete certificate/nobody deployment/secure service/secure ingress/secure secret/secure-tls`, then `kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml`, and `rm old.key old.crt new.key new.crt`.
 
 ---
 
@@ -1516,6 +1570,7 @@ Cluster (for example minikube in Codespaces):
 - [ ] F15 A startup step that never finishes
 - [ ] F16 A Service that leads to no pod
 - [ ] F17 A web address that leads nowhere
+- [ ] F18 A certificate that expires
 
 **Decisions and rules**
 - [ ] D1 Approve after a dry run

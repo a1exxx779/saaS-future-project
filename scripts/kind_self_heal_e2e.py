@@ -18,12 +18,14 @@ the agent start; it then runs the checks with --phase verify:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 NS = "selfheal"
 TERMINAL = {"COMPLETED", "UNVERIFIED", "FAILED", "REJECTED", "REGRESSED"}
@@ -221,6 +223,98 @@ ROUTES = (
 )
 
 
+# Growth item 1, part C. A web server on the node shows real certificates: days left of 90, by host name. Any other name gets
+# the one for other.example.com. Nothing of cert-manager runs: the checks write what it would say.
+SHOWN = {"cert-soon": 10, "cert-past": -1, "cert-gate": 5, "cert-fine": 60}
+CERT_FRONT = json.dumps({
+    "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "cert-front", "namespace": NS},
+    "spec": {"replicas": 1, "strategy": {"type": "Recreate"}, "selector": {"matchLabels": {"app": "cert-front"}}, "template": {
+        "metadata": {"labels": {"app": "cert-front"}},
+        "spec": {"terminationGracePeriodSeconds": 1, "volumes": [{"name": "front", "secret": {"secretName": "cert-front"}}], "containers": [{
+            "name": "nginx", "image": "nginx:alpine", "ports": [{"containerPort": 443, "hostPort": 443}],
+            "volumeMounts": [{"name": "front", "mountPath": "/etc/nginx/conf.d"}],
+            "readinessProbe": {"tcpSocket": {"port": 443}, "periodSeconds": 1},
+        }]},
+    }},
+})
+
+
+def made_certificate(host: str, days_left: int) -> bytes:
+    """A certificate for 90 days that nobody trusts, and its key (PEM)."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key, name = ec.generate_private_key(ec.SECP256R1()), x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, host)])
+    ends = datetime.now(timezone.utc) + timedelta(days=days_left)
+    made = x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(x509.random_serial_number())
+    made = made.not_valid_before(ends - timedelta(days=90)).not_valid_after(ends).add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+    pem = serialization.Encoding.PEM
+    return made.sign(key, hashes.SHA256()).public_bytes(pem) + key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+
+
+def front_secret(shown: dict[str, int]) -> str:
+    """What the web server shows, as its settings and certificates."""
+    files, servers = {}, []
+    for name, days_left in {"other": 60, **shown}.items():  # the first one answers for every other name
+        files[f"{name}.pem"] = made_certificate(f"{name}.example.com", days_left)
+        servers.append(f"server {{ listen 443 ssl; server_name {name}.example.com; ssl_certificate conf.d/{name}.pem; ssl_certificate_key conf.d/{name}.pem; }}")
+    files["front.conf"] = "\n".join(servers).encode()
+    return json.dumps({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "cert-front", "namespace": NS},
+                       "data": {name: base64.b64encode(data).decode() for name, data in files.items()}})
+
+
+def https_ingress(name: str, secret: str = "") -> str:
+    found = json.loads(ingress(name, "svc-good"))
+    found["spec"]["tls"] = [{"hosts": [f"{name}.example.com"], "secretName": secret or f"{name}-tls"}]
+    return json.dumps(found)
+
+
+CERT_GATEWAY = json.dumps({
+    "apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway", "metadata": {"name": "cert-gate", "namespace": NS},
+    "spec": {"gatewayClassName": "none", "listeners": [{"name": "web", "protocol": "HTTPS", "port": 443, "hostname": "cert-gate.example.com",
+                                                         "tls": {"certificateRefs": [{"name": "cert-gate-tls"}]}}]},
+})
+
+
+def managed_certificate(name: str) -> str:
+    return json.dumps({"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": {"name": name, "namespace": NS},
+                       "spec": {"secretName": f"{name}-tls", "dnsNames": [f"{name}.example.com"], "issuerRef": {"name": "none"}}})
+
+
+def cert_manager_says(name: str, days_left: int | None, failed: int = 0) -> None:
+    """Writes what cert-manager would about a certificate for 90 days, which it renews with 30 days left."""
+    def at(days: float) -> str:
+        return (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    ready = {"type": "Ready", "status": "True", "reason": "Ready", "message": "Certificate is up to date and has not expired", "lastTransitionTime": at(-1)}
+    status: dict = {"conditions": [ready], "failedIssuanceAttempts": failed or None, "lastFailureTime": at(-0.1) if failed else None}
+    if days_left is None:
+        ready.update(status="False", reason="DoesNotExist", message="Issuing certificate as Secret does not exist")
+    else:
+        status.update(notBefore=at(days_left - 90), notAfter=at(days_left), renewalTime=at(days_left - 30))
+    if failed:
+        status["conditions"].append({"type": "Issuing", "status": "False", "reason": "Failed", "lastTransitionTime": at(-0.1),
+                                     "message": "The certificate request has failed to complete and will be retried: the order is invalid"})
+    kubectl("patch", "certificates.cert-manager.io", name, "-n", NS, "--subresource=status", "--type=merge", "-p", json.dumps({"status": status}))
+
+
+def deploy_certificates(node: str) -> None:
+    for manifest in (front_secret(SHOWN), CERT_FRONT, CERT_GATEWAY, *(https_ingress(n) for n in ("cert-soon", "cert-past", "cert-fine", "cert-stranger")),
+                     https_ingress("cert-failed"), *(managed_certificate(n) for n in ("cert-failed", "cert-never", "cert-good"))):
+        kubectl("apply", "-f", "-", stdin=manifest)
+    cert_manager_says("cert-failed", 20, failed=3)
+    cert_manager_says("cert-never", None)
+    cert_manager_says("cert-good", 60)
+    kubectl("rollout", "status", "deployment/cert-front", "-n", NS, "--timeout=120s")
+    # What a controller would write: where the addresses are answered.
+    ip = kubectl("get", "node", node, "-o", "jsonpath={.status.addresses[?(@.type=='InternalIP')].address}")
+    for name in ("cert-soon", "cert-past", "cert-fine", "cert-stranger"):
+        kubectl("patch", "ingress", name, "-n", NS, "--subresource=status", "--type=merge", "-p", json.dumps({"status": {"loadBalancer": {"ingress": [{"ip": ip}]}}}))
+    kubectl("patch", "gateways.gateway.networking.k8s.io", "cert-gate", "-n", NS, "--subresource=status", "--type=merge", "-p",
+            json.dumps({"status": {"addresses": [{"type": "IPAddress", "value": ip}]}}))
+
+
 def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never", settings: str = "") -> str:
     """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data;
     `settings` a ConfigMap that may be missing, as environment variables."""
@@ -391,6 +485,7 @@ def deploy() -> None:
         kubectl("set", "resources", f"deployment/{name}", f"--requests=cpu={cpu}", "-n", NS)
         kubectl("scale", f"deployment/{name}", "--replicas=1", "-n", NS)
     kubectl("create", "job", "yearly-by-hand", "--from=cronjob/yearly-cron", "-n", NS)
+    deploy_certificates(node)
 
 
 def wait_for_plans(api: Api, expected: dict[str, str], timeout: int = 480) -> dict[str, dict]:
@@ -834,6 +929,44 @@ def check_routes_without_service(api: Api, expect) -> None:
     expect(found() == dict.fromkeys(bad, "RESOLVED"), f"their incidents close once they lead to a Service (are {found()})")
 
 
+def check_certificates(api: Api, expect) -> None:
+    """Growth item 1, part C: a certificate that expires soon, has expired, or that cert-manager couldn't renew or issue is
+    reported, and closes when it is replaced. Those that are fine never are, and what can't be known is said."""
+    wanted = {
+        "cert-soon": ("IngressCertificateExpires", "cert-soon.example.com shows a certificate that expires on "),
+        "cert-past": ("IngressCertificateExpires", "cert-past.example.com shows a certificate that expired on "),
+        "cert-gate": ("GatewayCertificateExpires", "cert-gate.example.com shows a certificate that expires on "),
+        "cert-failed": ("CertificateNotRenewed", "cert-manager tried 3 times without success. cert-manager says: The certificate request has failed to complete and will be retried: the order is invalid."),
+        "cert-never": ("CertificateNotRenewed", "cert-manager hasn't issued it yet. cert-manager says: Issuing certificate as Secret does not exist."),
+    }
+    issues = wait_for_plans(api, dict.fromkeys(wanted, "certificate_expires"), timeout=120)
+    for name, (status, words) in wanted.items():
+        issue = issues[name]
+        print(f"{name}: {issue['message']} :: {issue['fix_plan']['fix']}", flush=True)
+        expect((issue["pod_name"], issue["status"]) == (name, status) and words in issue["message"],
+               f"{name}: the reason is named (is {issue['status']}: {issue['message']})")
+        expect(issue["fix_plan"]["action"] is None, f"{name}: no fix is offered")
+    expect(issues["cert-failed"].get("addresses") == ["cert-failed.example.com/"], "the Certificate names the address that uses it")
+
+    def found() -> dict[str, str]:
+        rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, limit="200")
+        return {f"{i.get('namespace')}/{i.get('pod_name')}": i["status"] for i in rows if "Certificate" in str(i.get("issue_type"))}
+
+    bad = {f"{NS}/{name}" for name in wanted}
+    expect(set(found()) == bad, f"no other certificate ever got an incident (have {found()})")
+    unread = [n for n in api.call("GET", f"/clusters/{api.cluster_id}").get("not_checked") or [] if "ertificate" in n]
+    expect(len(unread) == 1 and "(cert-stranger.example.com)" in unread[0], f"the address with a certificate for another name is named, and no other (says {unread})")
+
+    kubectl("apply", "-f", "-", stdin=front_secret(dict.fromkeys(SHOWN, 90)))
+    kubectl("rollout", "restart", "deployment/cert-front", "-n", NS)
+    cert_manager_says("cert-failed", 90)
+    cert_manager_says("cert-never", 90)
+    deadline = time.time() + 120
+    while set(found().values()) != {"RESOLVED"} and time.time() < deadline:
+        time.sleep(3)
+    expect(found() == dict.fromkeys(bad, "RESOLVED"), f"their incidents close once the certificates are replaced (are {found()})")
+
+
 def jobs_now() -> set[str]:
     return set(kubectl("get", "jobs", "-n", NS, "-o", "jsonpath={.items[*].metadata.name}").split())
 
@@ -1057,6 +1190,7 @@ def main() -> int:
     check_failed_jobs_and_full_volume(api, expect)
     check_services_without_pods(api, expect)
     check_routes_without_service(api, expect)
+    check_certificates(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)
 

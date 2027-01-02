@@ -34,6 +34,14 @@ rules:
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes", "grpcroutes"]
     verbs: ["get", "list"]
+  # Certificates that expire: the dates that cert-manager gives, and the addresses of Gateways. Not the Secrets that hold the
+  # certificates and their keys. Without these programs they do nothing.
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get", "list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways"]
+    verbs: ["get", "list"]
   # Failed jobs, and the last successful run of each CronJob
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]

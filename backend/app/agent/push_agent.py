@@ -12,12 +12,14 @@ import difflib
 import hashlib
 import hmac
 import http.client
+import ipaddress
 import json
 import logging
 import math
 import os
 import re
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -27,10 +29,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.27.0"
+AGENT_VERSION = "1.28.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -2193,12 +2196,25 @@ def _gateway_backends(spec: dict) -> list[dict]:
 
 
 def _slim_route(kind: str, item: dict) -> dict | None:
-    """What the agent uses of an Ingress or route; None for one that is being deleted or answers without a Service."""
+    """What the agent uses of an Ingress or route; None for one that is being deleted."""
     meta, spec = item.get("metadata") or {}, item.get("spec") or {}
-    if meta.get("deletionTimestamp") or (kind == "Ingress" and _answers_by_itself(meta.get("annotations") or {})):
+    if meta.get("deletionTimestamp"):
         return None
     ns = str(meta.get("namespace") or "default")
-    backends = _ingress_backends(spec) if kind == "Ingress" else _gateway_backends(spec)
+    if kind == "Ingress":
+        backends = [] if _answers_by_itself(meta.get("annotations") or {}) else _ingress_backends(spec)
+        answers = ((item.get("status") or {}).get("loadBalancer") or {}).get("ingress") or [{}]
+        more = {
+            "hosts": [str(r["host"]) for r in spec.get("rules") or [] if r.get("host")],
+            "tls": [{"hosts": [str(h) for h in t.get("hosts") or []], "secret": str(t.get("secretName") or "")} for t in spec.get("tls") or []],
+            "target": str(answers[0].get("ip") or answers[0].get("hostname") or ""),
+        }
+    else:
+        backends = _gateway_backends(spec)
+        more = {
+            "hosts": [str(h) for h in spec.get("hostnames") or []],
+            "parents": {(str(p.get("namespace") or ns), str(p.get("name") or "")) for p in spec.get("parentRefs") or [] if (p.get("kind") or "Gateway") == "Gateway"},
+        }
     return {
         "kind": kind,
         "name": str(meta.get("name") or ""),
@@ -2206,20 +2222,20 @@ def _slim_route(kind: str, item: dict) -> dict | None:
         "uid": str(meta.get("uid") or ""),
         "created": str(meta.get("creationTimestamp") or ""),
         "backends": [{**b, "namespace": str(b.get("namespace") or ns)} for b in backends],
+        **more,
     }
 
 
-def read_routes() -> tuple[list[dict], list[str]]:
-    """The cluster's Ingresses and Gateway API routes, and what of them can't be checked, in words.
-
-    When kubectl fails, those of the last scan."""
-    lists, missing = _ROUTES["lists"], _ROUTES["missing"]
+def _read_kinds(state: dict, kinds: dict[str, str], slim: Callable[[str, dict], dict | None], about: str) -> list[str]:
+    """Reads these kinds into `state`, and says in words which of them can't be read. A kind the cluster doesn't know is no
+    problem. When kubectl fails, those of the last scan stay."""
+    lists, missing = state["lists"], state["missing"]
     denied, failed = [], []
-    for kind, resource in _ROUTE_KINDS.items():
+    for kind, resource in kinds.items():
         if kind in missing and time.monotonic() - missing[kind] < ROUTE_KIND_RETRY_SECONDS:
             continue
         try:
-            lists[kind] = [r for r in (_slim_route(kind, i) for i in run_kubectl_json(["get", resource, "-A"])["items"]) if r]
+            lists[kind] = [r for r in (slim(kind, i) for i in run_kubectl_json(["get", resource, "-A"])["items"]) if r]
             missing.pop(kind, None)
         except ClusterUnreadable as exc:
             said = str(exc).lower()
@@ -2241,8 +2257,14 @@ def read_routes() -> tuple[list[dict], list[str]]:
         if kinds:
             plural = [f"{k}{'es' if k == 'Ingress' else 's'}" for k in kinds]
             named = plural[0] if len(plural) == 1 else f"{', '.join(plural[:-1])} and {plural[-1]}"
-            notes.append(f"{named} that point to a missing Service: {why}")
-    return [r for kind in _ROUTE_KINDS for r in lists.get(kind, [])], notes
+            notes.append(f"{named} {about}: {why}")
+    return notes
+
+
+def read_routes() -> tuple[list[dict], list[str]]:
+    """The cluster's Ingresses and Gateway API routes, and what of them can't be checked, in words."""
+    notes = _read_kinds(_ROUTES, _ROUTE_KINDS, _slim_route, "that point to a missing Service")
+    return [r for kind in _ROUTE_KINDS for r in _ROUTES["lists"].get(kind, [])], notes
 
 
 def _ports_in_words(service: dict) -> str:
@@ -2353,6 +2375,320 @@ def route_ports_not_checked(unsure: list[str]) -> list[str]:
         f"Whether {'an Ingress reaches its Service' if one else f'{len(unsure)} Ingresses reach their Services'} ({named}): {'it names' if one else 'they name'} "
         "the port the app listens on (targetPort) instead of the Service's own. ingress-nginx accepts that, other controllers may not."
     ]
+
+
+# --- Certificates that expire (agent 1.28.0) ------------------------------------------------------------------------
+# A certificate is in a Secret, which the agent never reads. Its dates come from cert-manager's own objects, or from the
+# certificate that an address shows to everybody who opens it.
+#
+# Reported from this many days before the end, or from a quarter of its lifetime when that is less: short-lived ones are
+# renewed with a third of it left, so then a renewal was missed.
+CERTIFICATE_EXPIRES_DAYS = 21
+# How long cert-manager may take to issue a certificate before that is reported.
+CERTIFICATE_AFTER_SECONDS = 3600
+MAX_CERTIFICATE_ISSUES = 100
+# An address is opened once an hour, and one whose certificate is a problem, or that didn't answer, again after this long.
+_OPEN_EVERY_SECONDS = 3600
+CERTIFICATE_RECHECK_SECONDS = 300
+# In one scan: how many, how many at once, and how long each may take.
+_OPENED_PER_SCAN, _OPENED_AT_ONCE, _OPEN_TIMEOUT = 50, 10, 3
+# An address that stops answering keeps the certificate it showed for this long; after that nothing is known of it.
+_KEEP_SHOWN_SECONDS = 86400
+_CERTIFICATE_KINDS = {"Certificate": "certificates.cert-manager.io", "Gateway": "gateways.gateway.networking.k8s.io"}
+# lists, missing: as in _ROUTES. shown: (address, port, host name) -> when it was last opened (at), how that went, and the
+# certificate it showed (seen: when).
+_CERTIFICATES: dict = {"lists": {}, "missing": {}, "shown": {}}
+
+
+def _timestamp(text: object) -> float | None:
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp() if text else None
+    except ValueError:
+        return None
+
+
+def _day(at: float) -> str:
+    when = datetime.fromtimestamp(at, timezone.utc)
+    return f"{when.day} {when:%B %Y, %H:%M} UTC"
+
+
+def _ends_soon(starts: float | None, ends: float, now: float) -> bool:
+    days = _whole_number_from_env("CERTIFICATE_EXPIRES_DAYS", CERTIFICATE_EXPIRES_DAYS, 1, 365) * 86400
+    return ends - now < (days if starts is None else min(days, (ends - starts) / 4))
+
+
+def _slim_certificate(item: dict) -> dict | None:
+    meta, spec, status = item.get("metadata") or {}, item.get("spec") or {}, item.get("status") or {}
+    if meta.get("deletionTimestamp"):
+        return None
+    ready, issuing = _condition(item, "Ready"), _condition(item, "Issuing")
+    # Why the last try failed, else what is missing. One that is ready only says that it is fine.
+    said = issuing if issuing.get("status") == "False" and status.get("lastFailureTime") else {} if ready.get("status") == "True" else ready
+    return {
+        "name": str(meta.get("name") or ""),
+        "namespace": str(meta.get("namespace") or "default"),
+        "secret": str(spec.get("secretName") or ""),
+        "ready": ready.get("status") == "True",
+        "since": _timestamp(ready.get("lastTransitionTime") or meta.get("creationTimestamp")),
+        "starts": _timestamp(status.get("notBefore")),
+        "ends": _timestamp(status.get("notAfter")),
+        "renewal": _timestamp(status.get("renewalTime")),
+        "failed": int(status.get("failedIssuanceAttempts") or 0),
+        "said": str(said.get("message") or "").strip()[:300],
+    }
+
+
+def _slim_gateway(item: dict) -> dict | None:
+    meta, spec = item.get("metadata") or {}, item.get("spec") or {}
+    if meta.get("deletionTimestamp"):
+        return None
+    ns = str(meta.get("namespace") or "default")
+    listeners = []
+    for listener in spec.get("listeners") or []:
+        if listener.get("protocol") in ("HTTPS", "TLS"):
+            secret = next((r for r in (listener.get("tls") or {}).get("certificateRefs") or [] if (r.get("kind") or "Secret") == "Secret"), {})
+            listeners.append({
+                "host": str(listener.get("hostname") or ""), "port": int(listener.get("port") or 443),
+                "secret": (str(secret.get("namespace") or ns), str(secret["name"])) if secret.get("name") else None,
+            })
+    return {
+        "kind": "Gateway", "name": str(meta.get("name") or ""), "namespace": ns, "listeners": listeners,
+        "target": str(next((a.get("value") for a in (item.get("status") or {}).get("addresses") or [] if a.get("value")), "")),
+    }
+
+
+def _under(pattern: str, host: str) -> bool:
+    """Whether *.example.com, or the name itself, stands for this host name. As in a certificate: for one label only."""
+    return pattern.lower() == host.lower() or (pattern.startswith("*.") and host.lower().partition(".")[2] == pattern[2:].lower())
+
+
+def _entrances(routes: list[dict], gateways: list[dict]) -> list[dict]:
+    """Every host name that is opened with HTTPS: which Ingress or Gateway it belongs to, the Secret that has its certificate, and
+    where the cluster answers for it. Without a `host` or a `target` the agent can't open it."""
+    found: dict[tuple, dict] = {}
+
+    def add(owner: dict, pattern: str, hosts: list[str], port: int, secret: tuple[str, str] | None) -> None:
+        # *.example.com is opened as the names that its rules give, which can have certificates of their own.
+        named = [pattern] if pattern and "*" not in pattern else [h for h in hosts if not pattern or _under(pattern, h)]
+        for host in named or [pattern]:
+            key = (owner["namespace"], owner["kind"], owner["name"], host, port)
+            found.setdefault(key, {
+                "namespace": owner["namespace"], "kind": owner["kind"], "name": owner["name"], "host": host, "port": port, "secret": secret,
+                "target": owner["target"] if host else "",
+            })
+
+    for route in routes:
+        for tls in route.get("tls") or []:
+            secret = (route["namespace"], tls["secret"]) if tls["secret"] else None
+            for pattern in tls["hosts"] or [""]:
+                add(route, pattern, route["hosts"], 443, secret)
+    for gateway in gateways:
+        hosts = [h for r in routes if (gateway["namespace"], gateway["name"]) in r.get("parents", ()) for h in r["hosts"]]
+        for listener in gateway["listeners"]:
+            add(gateway, listener["host"], hosts, listener["port"], listener["secret"])
+    return [found[key] for key in sorted(found)]
+
+
+def _der(data: bytes, at: int) -> tuple[int, int, int]:
+    """(tag, where its content starts, where it ends) of the DER value at `at`."""
+    tag, length, start = data[at], data[at + 1], at + 2
+    if length & 0x80:
+        size = length & 0x7F
+        if not 1 <= size <= 4:
+            raise ValueError("unreadable length")
+        length, start = int.from_bytes(data[start:start + size], "big"), start + size
+    if start + length > len(data):
+        raise ValueError("cut off")
+    return tag, start, start + length
+
+
+def _der_items(data: bytes, start: int, end: int) -> list[tuple[int, int, int]]:
+    found = []
+    while start < end:
+        found.append(_der(data, start))
+        start = found[-1][2]
+    return found
+
+
+def _der_time(data: bytes, item: tuple[int, int, int]) -> float:
+    text = data[item[1]:item[2]].decode("ascii")
+    if item[0] == 0x17:  # two digits for the year: 50 to 99 are 19xx
+        text = ("19" if int(text[:2]) >= 50 else "20") + text
+    return datetime.strptime(text, "%Y%m%d%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+_SUBJECT_ALT_NAME = bytes.fromhex("551d11")
+
+
+def read_certificate(data: bytes) -> dict:
+    """When a certificate (DER) starts and ends, and the host names it is for. Python's own reader gives these only for a
+    certificate it trusts, which an expired or a company's own one isn't. Raises ValueError for anything else."""
+    try:
+        outer = _der(data, 0)
+        fields = _der_items(data, *_der(data, outer[1])[1:])
+        if fields[0][0] == 0xA0:  # the version, which the oldest certificates don't have
+            fields = fields[1:]
+        starts, ends = (_der_time(data, t) for t in _der_items(data, *fields[3][1:])[:2])
+        names = []
+        for tag, start, _end in fields:
+            if tag != 0xA3:
+                continue
+            for _tag, first, last in _der_items(data, *_der(data, start)[1:]):
+                parts = _der_items(data, first, last)
+                if data[parts[0][1]:parts[0][2]] == _SUBJECT_ALT_NAME:
+                    listed = _der(data, parts[-1][1])
+                    names += [data[s:e].decode("ascii") for t, s, e in _der_items(data, *listed[1:]) if t == 0x82]
+    except (IndexError, UnicodeDecodeError) as exc:
+        raise ValueError(f"unreadable certificate: {exc}") from exc
+    return {"starts": starts, "ends": ends, "names": names, "id": hashlib.sha256(data).hexdigest()}
+
+
+def open_address(target: str, port: int, host: str) -> dict:
+    """The certificate that `target` shows to somebody who asks for `host`. Nothing is sent over the connection, and the
+    certificate isn't trusted: only read."""
+    address = socket.getaddrinfo(target, port, type=socket.SOCK_STREAM)[0][4][:2]
+    ip = ipaddress.ip_address(address[0].partition("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+        raise OSError(f"{ip} isn't the address of an entrance")  # it would be the agent's own pod, or its node's cloud
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    with socket.create_connection(address, timeout=_OPEN_TIMEOUT) as plain, context.wrap_socket(plain, server_hostname=host.replace("*", "www")) as opened:
+        return read_certificate(opened.getpeercert(binary_form=True) or b"")
+
+
+def address_certificates_checked() -> bool:
+    return os.getenv("CHECK_ADDRESS_CERTIFICATES", "true").strip().lower() not in ("false", "0", "no", "off")
+
+
+def _open_due(entrances: list[dict]) -> dict[tuple, dict]:
+    """Opens the addresses whose turn it is. What is known of all of them: one that fails once keeps its last certificate."""
+    shown, now = _CERTIFICATES["shown"], time.monotonic()
+    wanted = {(e["target"], e["port"], e["host"]) for e in entrances if e["target"]}
+    for key in [k for k in shown if k not in wanted]:
+        del shown[key]
+    again = _whole_number_from_env("CERTIFICATE_RECHECK_SECONDS", CERTIFICATE_RECHECK_SECONDS, 5, 3600)
+    due = [k for k in wanted if k not in shown or now - shown[k]["at"] >= (_OPEN_EVERY_SECONDS if shown[k]["went"] == "fine" else again)]
+    due = sorted(due, key=lambda k: (shown[k]["at"] if k in shown else -1.0, k))[:_OPENED_PER_SCAN]
+
+    def _open(key: tuple) -> tuple[dict | None, str]:
+        try:
+            return open_address(*key), ""
+        except (OSError, ValueError) as exc:  # no answer, no TLS, or no certificate
+            return None, str(exc)
+
+    if due:
+        with ThreadPoolExecutor(max_workers=_OPENED_AT_ONCE) as pool:
+            for key, (certificate, error) in zip(due, pool.map(_open, due)):
+                if error:
+                    logger.info("Could not read the certificate of %s at %s:%s: %s", key[2], key[0], key[1], error)
+                before = shown.get(key) or {"seen": now, "certificate": None}
+                if not certificate and now - before["seen"] < _KEEP_SHOWN_SECONDS:
+                    shown[key] = {**before, "at": now, "went": "failed"}
+                else:
+                    shown[key] = {"at": now, "seen": now, "went": "fine" if certificate else "failed", "certificate": certificate}
+    return shown
+
+
+def _certificate_problem(c: dict, now: float) -> tuple[str, str, str] | None:
+    """(reason, in short, message) for a Certificate of cert-manager that isn't renewed or issued; None for one that is fine."""
+    starts, ends, renewal = c["starts"], c["ends"], c["renewal"]
+    found = None
+    # A failed renewal is tried again after an hour, so it counts once it is a day late, or a tenth of a short lifetime.
+    patience = min(86400.0, (ends - starts) / 10) if ends and starts else 86400.0
+    if ends and ends <= now:
+        found = "expired", f"expired on {_day(ends)}", f"It expired on {_day(ends)}."
+    elif ends and renewal and now - renewal > patience:
+        found = "not_renewed", f"expires on {_day(ends)}", f"cert-manager should have renewed it on {_day(renewal)}. It expires on {_day(ends)}."
+    elif ends and not renewal and _ends_soon(starts, ends, now):
+        found = "not_renewed", f"expires on {_day(ends)}", f"It expires on {_day(ends)}, and cert-manager plans no renewal."
+    elif not c["ready"] and now - (c["since"] or now) >= _whole_number_from_env("CERTIFICATE_AFTER_SECONDS", CERTIFICATE_AFTER_SECONDS, 30, 7 * 86400):
+        found = ("not_ready", "isn't ready", "It isn't ready.") if ends else ("not_issued", "never issued", "cert-manager hasn't issued it yet.")
+    if not found:
+        return None
+    reason, short, message = found
+    if c["failed"]:
+        message += f" cert-manager tried {'once' if c['failed'] == 1 else str(c['failed']) + ' times'} without success."
+    if c["said"]:
+        message += f" cert-manager says: {c['said'].rstrip('.')}."
+    return reason, short, message
+
+
+def _certificate_issue(owner_kind: str, name: str, ns: str, status: str, found: tuple[str, str, str], hosts: list[str]) -> dict:
+    return {
+        "pod_name": name,
+        "namespace": ns,
+        "status": status,
+        "restart_count": 0,
+        "message": found[2],
+        "last_reason": found[1],
+        "owner_kind": owner_kind,
+        "owner_name": name,
+        "certificate": {"reason": found[0]},
+        **({"addresses": [_address(h, "/") for h in dict.fromkeys(hosts)][:MAX_ADDRESSES]} if hosts else {}),
+    }
+
+
+def collect_certificate_issues(certificates: list[dict], entrances: list[dict]) -> tuple[list[dict], list[str]]:
+    """One issue for each certificate that expired, will soon, or couldn't be renewed or issued; and the host names whose
+    certificate isn't known.
+
+    One that cert-manager looks after is reported as its Certificate, with the addresses that use it. Another one as the first
+    Ingress or Gateway that shows it: many can have the same."""
+    now = time.time()
+    issues: list[dict] = []
+    managed: dict[tuple[str, str], tuple[dict, bool]] = {}  # by Secret: the Certificate, and whether it has an issue
+    for c in certificates:
+        problem = _certificate_problem(c, now)
+        secret = (c["namespace"], c["secret"])
+        managed[secret] = (c, bool(problem))
+        if problem:
+            issues.append(_certificate_issue("Certificate", c["name"], c["namespace"], "CertificateNotRenewed", problem, [e["host"] for e in entrances if e["host"] and e["secret"] == secret]))
+
+    others = [e for e in entrances if not managed.get(e["secret"], (None, False))[1]]
+    shown = _open_due(others) if address_certificates_checked() else {}
+    unknown: list[str] = []
+    ending: dict[str, list[tuple[dict, dict, dict | None]]] = {}
+    for entrance in others:
+        key = (entrance["target"], entrance["port"], entrance["host"])
+        known, c = shown.get(key) or {}, managed.get(entrance["secret"], (None, False))[0]
+        certificate = known.get("certificate")
+        if not certificate or not any(_under(name, entrance["host"]) for name in certificate["names"]):
+            # cert-manager's dates say enough about its own. Those whose turn comes with a later scan aren't unknown yet.
+            if c is None and (known or not entrance["target"] or not address_certificates_checked()):
+                unknown.append(entrance["host"] or f"{entrance['kind']} {entrance['namespace']}/{entrance['name']}")
+            continue
+        # cert-manager renews at a time of its own, so only one that it has replaced already is a problem of the address.
+        if c is not None and not (c["ends"] and c["ends"] > certificate["ends"] + 60):
+            continue
+        if _ends_soon(certificate["starts"], certificate["ends"], now):
+            if known["went"] == "fine":
+                known["went"] = "problem"  # opened again sooner, to see that it was replaced
+            ending.setdefault(certificate["id"], []).append((entrance, certificate, c))
+    for found in ending.values():
+        entrance, certificate, c = found[0]
+        hosts = list(dict.fromkeys(e["host"] for e, _certificate, _c in found))
+        named = ", ".join(hosts[:3]) + (f" and {len(hosts) - 3} more" if len(hosts) > 3 else "")
+        when = f"{'expired' if certificate['ends'] <= now else 'expires'} on {_day(certificate['ends'])}"
+        message = f"{named} {'shows' if len(hosts) == 1 else 'show'} a certificate that {when}."
+        if c is not None:
+            message += f" cert-manager has a newer one in Secret {c['secret']}, but it isn't used yet."
+        elif entrance["secret"]:
+            message += f" Its Secret is {entrance['secret'][1]}" + (f" in namespace {entrance['secret'][0]}" if entrance["secret"][0] != entrance["namespace"] else "") + "."
+        reason = "not_used" if c is not None else "expired" if certificate["ends"] <= now else "expires"
+        issues.append(_certificate_issue(entrance["kind"], entrance["name"], entrance["namespace"], f"{entrance['kind']}CertificateExpires", (reason, when, message), []))
+    return issues[:MAX_CERTIFICATE_ISSUES], sorted(set(unknown))
+
+
+def certificates_not_checked(unknown: list[str]) -> list[str]:
+    if not unknown:
+        return []
+    one, named = len(unknown) == 1, ", ".join(unknown[:3]) + (", …" if len(unknown) > 3 else "")
+    what = f"When the {'certificate of an address expires' if one else f'certificates of {len(unknown)} addresses expire'} ({named})"
+    if not address_certificates_checked():
+        return [f"{what}: this agent is set not to open addresses, and cert-manager doesn't look after {'it' if one else 'them'}."]
+    return [f"{what}: the agent doesn't know where to open {'it' if one else 'them'}, got no answer from where it runs, or got a certificate for another name."]
 
 
 def collect_cluster_telemetry(cluster_name: str):
@@ -2720,6 +3056,13 @@ def collect_cluster_telemetry(cluster_name: str):
     # Without the Services nothing can be said about what points to them: the note on the Services says so.
     routes, routes_not_checked = read_routes() if services is not None else ([], [])
     route_issues, leads, route_ports_unknown = collect_route_issues(routes, _SERVICES.get("all") or {})
+    certificates_unread = _read_kinds(
+        _CERTIFICATES, _CERTIFICATE_KINDS, lambda kind, item: _slim_certificate(item) if kind == "Certificate" else _slim_gateway(item),
+        "(certificates that expire)",
+    )
+    certificate_issues, certificates_unknown = collect_certificate_issues(
+        _CERTIFICATES["lists"].get("Certificate", []), _entrances(routes, _CERTIFICATES["lists"].get("Gateway", [])),
+    )
     for issue in issues:
         if names := cut_off.get((issue["namespace"], issue["pod_name"])):
             issue["services"] = names[:20]
@@ -2732,12 +3075,12 @@ def collect_cluster_telemetry(cluster_name: str):
     taken = {(i["namespace"], i["pod_name"]): i for i in issues}
     issues += [i for i in service_issues if (i["namespace"], i["pod_name"]) not in taken]
     taken.update({(i["namespace"], i["pod_name"]): i for i in reversed(issues)})
-    for issue in route_issues:
+    for issue in route_issues + certificate_issues:
         first = taken.setdefault((issue["namespace"], issue["pod_name"]), issue)
         if first is issue:
             issues.append(issue)
         else:
-            first["also"] = " ".join(filter(None, (first.get("also"), f"{issue['owner_kind']} {issue['pod_name']} has a problem too: {issue['message']}")))
+            first["also"] = " ".join(filter(None, (first.get("also"), f"{issue['owner_kind']} {issue['pod_name']} has {'another problem' if first['owner_kind'] == issue['owner_kind'] else 'a problem too'}: {issue['message']}")))
     for issue in issues[:1000]:  # those sent; events and log lines are masked when they are read
         _mask_fields(issue, ("message", "last_reason", "also"))
     add_kept_versions(deployments, issues)
@@ -2768,8 +3111,8 @@ def collect_cluster_telemetry(cluster_name: str):
         "security_findings": most_severe_findings(security_findings),
         "trivy_operator": trivy_operator,
         # What this agent looks for but can't see in this cluster, in words: silence would read as "no problem".
-        "not_checked": [why for why in (jobs_not_checked, services_not_checked) if why] + routes_not_checked + volumes_unknown
-        + ports_not_checked(ports_unknown) + route_ports_not_checked(route_ports_unknown),
+        "not_checked": [why for why in (jobs_not_checked, services_not_checked) if why] + routes_not_checked + certificates_unread
+        + volumes_unknown + ports_not_checked(ports_unknown) + route_ports_not_checked(route_ports_unknown) + certificates_not_checked(certificates_unknown),
         "permissions": agent_permissions(),
         "pushed_at": datetime.now(timezone.utc).isoformat()
     }

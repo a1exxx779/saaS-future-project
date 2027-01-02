@@ -301,9 +301,9 @@ jobs:
           expect yes get nodes --subresource=stats
           expect yes list services --all-namespaces
           expect yes list ingresses.networking.k8s.io --all-namespaces
-          # This cluster doesn't have the Gateway API yet, and `can-i` can't ask about a kind it doesn't know. The API server can.
-          for kind in httproutes grpcroutes; do
-            got=$(printf '{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","spec":{"user":"%s","resourceAttributes":{"group":"gateway.networking.k8s.io","resource":"%s","verb":"list"}}}' "$SA" "$kind" \
+          # This cluster doesn't have the Gateway API and cert-manager yet, and `can-i` can't ask about a kind it doesn't know. The API server can.
+          for kind in gateway.networking.k8s.io/httproutes gateway.networking.k8s.io/grpcroutes gateway.networking.k8s.io/gateways cert-manager.io/certificates; do
+            got=$(printf '{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","spec":{"user":"%s","resourceAttributes":{"group":"%s","resource":"%s","verb":"list"}}}' "$SA" "${kind%/*}" "${kind#*/}" \
               | kubectl create -f - -o jsonpath='{.status.allowed}')
             [ "$got" = "true" ] || { echo "::error::the agent may not list $kind (got '$got')"; exit 1; }
             echo "ok: yes  list $kind"
@@ -410,6 +410,14 @@ jobs:
           kubectl apply --server-side -f "$RUNNER_TEMP/gateway-api.yaml"
           kubectl wait --for=condition=Established crd/httproutes.gateway.networking.k8s.io crd/grpcroutes.gateway.networking.k8s.io --timeout=60s
 
+      - name: Install cert-manager's Definitions
+        # For the certificates that couldn't be renewed. Only the definitions: the checks write what cert-manager would say.
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cert-manager.yaml" https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.crds.yaml
+          echo "176cc64b25b0fe068bc2e5f474d29e0e2f11114d1cc9e313dd5e5035be48cf1c  $RUNNER_TEMP/cert-manager.yaml" | sha256sum -c -
+          kubectl apply --server-side -f "$RUNNER_TEMP/cert-manager.yaml"
+          kubectl wait --for=condition=Established crd/certificates.cert-manager.io --timeout=60s
+
       - name: Create the Broken Self-Heal Workloads
         # Created before the backend and the agent start, so their crashes and out-of-memory kills (and the image
         # pulls) happen while those start up; the checks at the end of the next step look at them.
@@ -463,7 +471,7 @@ jobs:
 
           # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
           # Rollouts that never get ready (the crash-loop scenario) are undone after a minute instead of two.
-          UNREADY_AFTER_SECONDS=45 INIT_AFTER_SECONDS=60 SERVICE_AFTER_SECONDS=30 DISK_USAGE_INTERVAL=5 USAGE_MEASURED_SECONDS=30 ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          UNREADY_AFTER_SECONDS=45 INIT_AFTER_SECONDS=60 SERVICE_AFTER_SECONDS=30 CERTIFICATE_RECHECK_SECONDS=5 DISK_USAGE_INTERVAL=5 USAGE_MEASURED_SECONDS=30 ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           # Wait for the agent's first report (the cluster then has nodes) instead of a fixed sleep.

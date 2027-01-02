@@ -285,7 +285,7 @@ def test_a_cluster_without_the_gateway_api(routes):
     missing = {"HTTPRoute": NO_SUCH_KIND, "GRPCRoute": NO_SUCH_KIND}
 
     def asked():
-        return sum("gateway" in args[1] for args in routes.scan.asked)
+        return sum("routes.gateway" in args[1] for args in routes.scan.asked)
 
     assert routes(**missing) == [] and notes(routes) == [] and asked() == 2
     assert routes(**missing) == [] and asked() == 0  # not with every scan

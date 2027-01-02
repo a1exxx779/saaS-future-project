@@ -77,6 +77,7 @@ describe('FAQ answers match the code', () => {
     expect(text('first-report')).toContain(`hasn’t finished counts after ${minutes('INIT_AFTER_SECONDS')}.`);
     expect(text('first-report')).toContain(`no ready pod counts after ${minutes('SERVICE_AFTER_SECONDS')}, and so does an Ingress or route`);
     expect(text('first-report')).toContain(`every ${number(chart, /pollInterval: "(\d+)"/)} seconds with Helm, every ${number(agent, /"SCAN_INTERVAL", "(\d+)"/)} as a script`);
+    expect(text('first-report')).toContain(`from ${number(agent, /^CERTIFICATE_EXPIRES_DAYS = (\d+)/m)} days before it expires`);
     // The same numbers in the app.
     const waits = `can’t start after ${minutes('PENDING_GRACE_SECONDS')} minutes, a new one that isn’t ready after ${minutes('UNREADY_AFTER_SECONDS')}`;
     expect(repoFile('frontend/src/components/cluster-detail/ClusterIssuesTab.tsx')).toContain(waits);
@@ -88,6 +89,8 @@ describe('FAQ answers match the code', () => {
     const resources = [...rbac.matchAll(/resources: \[(.*)\]/g)].map((m) => m[1]).join(',');
     expect(resources).toContain('"pods"');
     expect(resources).not.toMatch(/"(secrets|\*)"/);
+    expect(text('outbound-vs-inbound')).toContain('checkAddressCertificates=false');
+    expect(repoFile('charts/zelqora-agent/values.yaml')).toMatch(/^checkAddressCertificates: true/m);
   });
 
   it('fix limits, expiry, runbook steps, signatures, history and passwords', () => {

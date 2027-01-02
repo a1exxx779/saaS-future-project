@@ -33,7 +33,7 @@ from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
 from app.services.alerting import alert_for_incident, schedule_alerts
 from app.services.fix_planner import plan_fix
 from app.services.incident_list import last_diagnosis
-from app.services.incidents import ROUTES, namespace_of, pod_key, same_pod
+from app.services.incidents import CERTIFICATES, ROUTES, namespace_of, pod_key, same_pod
 from app.services.investigation_evidence import InvestigationBudget
 from app.services.observability_context_service import (
     fetch_pod_observability_context,
@@ -48,9 +48,9 @@ from app.services.workload_owner import owner_of, remember_owner
 
 logger = logging.getLogger("analysis_worker")
 
-# Problems no AI model is asked about. Why a Service leads to no pod, or a route to no Service, is known exactly, and the
-# cause can change while the incident stays open.
-NOT_ASKED = NOT_FOR_THE_MODEL | {"ServiceWithoutPods", *ROUTES}
+# Problems no AI model is asked about. Why a Service leads to no pod, or a route to no Service, or when a certificate
+# expires is known exactly, and the cause can change while the incident stays open.
+NOT_ASKED = NOT_FOR_THE_MODEL | {"ServiceWithoutPods", *ROUTES, *CERTIFICATES}
 
 _DIAGNOSIS_CACHE: dict[str, dict[str, Any]] = {}
 ANALYSIS_QUEUE_KEY = "zelqora:analysis:queue"

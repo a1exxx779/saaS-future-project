@@ -342,6 +342,19 @@ The agent (1.4.0+) reports its profile with its telemetry, and ZELQORA refuses a
 - **What it can't tell:** whether an Ingress works that names the app's own port (`targetPort`) instead of the Service's. ingress-nginx accepts that, other controllers may not. The cluster's window says so under *Not checked in this cluster*.
 - **New read permissions**, in the agent's chart from this version on, in every profile: `ingresses`, `httproutes` and `grpcroutes`. A cluster with an older chart says what isn't checked.
 
+**A certificate that expires soon, or that couldn't be issued or renewed, is reported before visitors notice** (agent 1.28.0+). The agent still can't read Secrets, where certificates are kept. It learns the dates in two other ways:
+
+- **From cert-manager**, when the cluster has it: a Certificate that has expired, one whose renewal is late (by a day, or by a tenth of its lifetime when that is less), one that will expire without a planned renewal, and one that wasn't issued or ready for an hour. The incident says what cert-manager said last and which web addresses use the certificate.
+- **From the address itself**, for every other certificate: about once an hour the agent opens the HTTPS addresses of Ingresses and Gateways and reads the certificate that they show to everybody. It is reported from 21 days before the end (`certificateExpiresDays` in the chart, `CERTIFICATE_EXPIRES_DAYS` for `agent.py`), or when a quarter of its lifetime is left if that is later, because short-lived ones are renewed later. A certificate that cert-manager renewed but that the address doesn't show yet is reported too.
+
+What to know about it:
+
+- **What the agent opens:** the address that the cluster itself gives for the Ingress or Gateway (its status), never one of its own pod or its node's (loopback and link-local addresses). It makes only the TLS handshake and sends no request. At most 50 in one report, 10 at once, for 3 seconds each. `--set checkAddressCertificates=false` (`CHECK_ADDRESS_CERTIFICATES=false` for `agent.py`) turns it off; then only cert-manager's dates are known.
+- **One incident per certificate**, also when many addresses show it. It closes within about 5 minutes after the new one is in use. An address that stops answering keeps its last known date for a day.
+- **It proposes no fix:** what stops a renewal is usually outside the cluster, such as a DNS name or the certificate authority.
+- **What it can't tell**, the cluster's window says under *Not checked in this cluster*: an address that the agent can't reach from where it runs, an Ingress without an address in its status, and one that shows a certificate for another name. Not checked at all: routes of other programs (Istio, Traefik, OpenShift), and certificates used only inside the cluster unless cert-manager looks after them.
+- **New read permissions**, in the agent's chart from this version on, in every profile: `certificates` of cert-manager and `gateways`. Neither gives access to a private key.
+
 **It can lower a CPU or memory request that no node can satisfy, once somebody approved it** (agent 1.21.0+). A pod that asks for more than any node has waits forever, and Kubernetes only says that no node is available. ZELQORA says how much it asks for and how much the largest node it may run on has.
 
 - **The new number comes from a measurement**, never from a guess. While copies of the app work, for example those of the version before, the agent remembers the most that each container used in the last 12 to 24 hours. It proposes what those copies ask for; or half as much again as the most they used, when that is more. Copies that ask for nothing count as 100m CPU and 128 MiB. Limits stay as they are.

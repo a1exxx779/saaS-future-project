@@ -82,6 +82,14 @@ spec:
             - name: SERVICE_AFTER_SECONDS
               value: {{ .Values.serviceAfterSeconds | quote }}
             {{- end }}
+            {{- if .Values.certificateExpiresDays }}
+            - name: CERTIFICATE_EXPIRES_DAYS
+              value: {{ .Values.certificateExpiresDays | quote }}
+            {{- end }}
+            {{- if eq (toString .Values.checkAddressCertificates) "false" }}
+            - name: CHECK_ADDRESS_CERTIFICATES
+              value: "false"
+            {{- end }}
             {{- if .Values.volumeFullPercent }}
             - name: VOLUME_FULL_PERCENT
               value: {{ .Values.volumeFullPercent | quote }}

@@ -78,7 +78,7 @@ def test_agent_extracts_pss_and_best_practice_findings():
             {"items": []},  # jobs
             {"items": []},  # cronjobs
             {"items": []},  # services
-            *[{"items": []}] * 3,  # Ingresses, HTTPRoutes and GRPCRoutes
+            *[{"items": []}] * 5,  # Ingresses, HTTPRoutes, GRPCRoutes, Certificates and Gateways
         ]
         telemetry = collect_cluster_telemetry("prod-eks")
 

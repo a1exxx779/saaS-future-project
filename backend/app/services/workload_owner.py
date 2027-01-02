@@ -21,8 +21,8 @@ Owner = tuple[str, str]
 # The workloads a fix can change.
 FIXABLE_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet"})
 # Reported under their own name, not as a pod of theirs: failed jobs and almost full volumes (agent 1.19.0+), Services
-# without pods (1.26.0+), and routes to a missing Service (1.27.0+).
-_THINGS = frozenset({"Job", "CronJob", "PersistentVolumeClaim", "Service", "Ingress", "HTTPRoute", "GRPCRoute"})
+# without pods (1.26.0+), routes to a missing Service (1.27.0+), and certificates that expire (1.28.0+).
+_THINGS = frozenset({"Job", "CronJob", "PersistentVolumeClaim", "Service", "Ingress", "HTTPRoute", "GRPCRoute", "Certificate", "Gateway"})
 _MAX_LENGTH = 253  # the longest name Kubernetes accepts
 
 

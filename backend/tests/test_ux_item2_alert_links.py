@@ -184,7 +184,7 @@ def test_without_a_cause_it_says_what_was_reported(monkeypatch, channel):
     assert "Back-off pulling image" in text and "Reported" in text and "Likely cause" not in text
 
 
-@pytest.mark.parametrize("issue", ["CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "JobFailed", "CronJobFailed", "VolumeAlmostFull", "ServiceWithoutPods", "IngressWithoutService"])
+@pytest.mark.parametrize("issue", ["CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "JobFailed", "CronJobFailed", "VolumeAlmostFull", "ServiceWithoutPods", "IngressWithoutService", "CertificateNotRenewed"])
 def test_the_command_changes_nothing(issue):
     assert look_command(issue, "api-1", "shop").split()[1] in ("describe", "get")
     assert look_command(issue, "x; rm -rf /", None).count(";") == (0 if issue == "CronJobFailed" else 1)
