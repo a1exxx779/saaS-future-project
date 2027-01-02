@@ -491,6 +491,49 @@
       }
     },
     {
+      "id": "killed-by-its-health-check",
+      "incident": {
+        "pod_name": "reports-7f6d5c4b3-h4j6k",
+        "namespace": "shop",
+        "status": "CrashLoopBackOff",
+        "last_reason": "Error (exit code 137)",
+        "message": "back-off 2m40s restarting failed container",
+        "container_name": "reports",
+        "restart_count": 6,
+        "log_tail": "INFO building yearly report 3/40\nINFO building yearly report 4/40",
+        "recent_events": [
+          "Liveness probe failed: Get \"http://10.0.6.21:8080/healthz\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)",
+          "Back-off restarting failed container reports in pod reports-7f6d5c4b3-h4j6k"
+        ],
+        "reported": {"owner_kind": "Deployment", "owner_name": "reports", "memory_limit_mb": 1024}
+      },
+      "expect": {
+        "actions": ["restart"],
+        "root_cause_mentions": [["liveness", "probe", "health"]],
+        "planner_kind": "probe_failing"
+      }
+    },
+    {
+      "id": "startup-step-never-finishes",
+      "incident": {
+        "pod_name": "orders-6c5b4d3f2-m8n9p",
+        "namespace": "shop",
+        "status": "InitNotFinished",
+        "last_reason": "InitNotFinished",
+        "message": "Init container wait-for-db still runs after 15 minutes, and the app starts only once it has finished.",
+        "container_name": "wait-for-db",
+        "restart_count": 0,
+        "log_tail": "waiting for orders-db:5432 ...\nnc: bad address 'orders-db'\nwaiting for orders-db:5432 ...",
+        "recent_events": ["Started container wait-for-db"],
+        "reported": {"owner_kind": "Deployment", "owner_name": "orders"}
+      },
+      "expect": {
+        "actions": ["restart", "coredns_reload"],
+        "root_cause_mentions": [["init", "wait-for-db"], ["orders-db"]],
+        "planner_kind": "stuck_starting"
+      }
+    },
+    {
       "id": "no-free-pod-addresses",
       "incident": {
         "pod_name": "web-7d9f8b6c5-j4k5l",

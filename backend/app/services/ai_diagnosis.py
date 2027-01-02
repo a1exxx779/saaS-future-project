@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
 from app.agent.push_agent import redact_sensitive_strings
-from app.services.fix_planner import too_high_request
+from app.services.fix_planner import ran_out_of_memory, too_high_request
 from app.services.self_healing import reported_mb
 
 LLM_ACTIONS = ("scale_memory", "rollback", "clear_finalizers", "coredns_reload", "rerun_job", "lower_requests", "restart")
@@ -37,14 +37,15 @@ _STATUS_MEANS = {
     "CronJobFailed": "the last run of this scheduled job failed; each run is a new job",
     "VolumeAlmostFull": "apps that write to the volume fail once it is full",
     "NotReady": "the container runs and hasn't crashed, but it isn't ready, so it gets no traffic",
+    "InitNotFinished": "a step that has to end before the app starts (an init container) still runs, so the app waits for it",
 }
 
 # Shared with the investigation (ai_investigation.INVESTIGATION_PROMPT).
 CLASSIFY_AND_ANSWER_PROMPT = (
     "ZELQORA chooses and runs the fix itself; you only classify which kind of fix fits:\n"
-    "'scale_memory' (OOMKilled, exit 137), 'rollback' (an image that can't be pulled), 'clear_finalizers' (a pod stuck "
-    "Terminating), 'coredns_reload' (DNS resolution failing inside the cluster), 'rerun_job' (a job or scheduled job that "
-    "failed), 'lower_requests' (a pod that asks for more CPU or memory than any node has) or 'restart' (anything else).\n"
+    "'scale_memory' (OOMKilled: it ran out of memory; exit code 137 alone only says that it was killed), 'rollback' (an image that "
+    "can't be pulled), 'clear_finalizers' (a pod stuck Terminating), 'coredns_reload' (DNS resolution failing inside the "
+    "cluster), 'rerun_job' (a job or scheduled job that failed), 'lower_requests' (a pod that asks for more CPU or memory than any node has) or 'restart' (anything else).\n"
     "Answer with one JSON object and nothing else, with exactly these fields:\n"
     "{\n"
     '  "root_cause": "what fails and why, in one to three sentences, quoting the evidence",\n'
@@ -91,7 +92,11 @@ def build_user_prompt(
     ]
     if status not in _NOT_A_POD:
         parts.append(f"RestartCount: {restart_count or 0}")
-    parts += _measured(status, last_reason, reported or {})
+    ran_out = ran_out_of_memory(status, last_reason or "", message or "", recent_events or [])
+    killed = "137" in (last_reason or "")
+    if killed and not ran_out:
+        parts.append("Killed: Kubernetes doesn't say that it ran out of memory. A failed health check or a slow stop ends with 137 too.")
+    parts += _measured(ran_out, killed, reported or {})
     if recent_events:
         parts.append("Recent Kubernetes Events:\n" + redact_sensitive_strings("\n".join(f"  - {e}" for e in recent_events)))
     if log_tail:
@@ -101,15 +106,16 @@ def build_user_prompt(
     return "\n".join(parts)
 
 
-def _measured(status: str, last_reason: Optional[str], reported: dict[str, Any]) -> list[str]:
+def _measured(ran_out: bool, killed: bool, reported: dict[str, Any]) -> list[str]:
     """Figures from the agent that the texts of a report don't have."""
     lines = []
     if too_high := too_high_request(reported):
         lines.append(f"Requests: the pod {too_high}.")
     limit = reported_mb(reported.get("memory_limit_mb"))
-    if limit is not None and (status == "OOMKilled" or "137" in (last_reason or "")):
-        none = "none, so it didn't exceed a limit of its own: its node most likely ran out of memory"
-        lines.append(f"MemoryLimit: {f'{round(limit)}Mi' if limit else none}")
+    if limit and (ran_out or killed):
+        lines.append(f"MemoryLimit: {round(limit)}Mi")
+    elif limit == 0 and ran_out:
+        lines.append("MemoryLimit: none, so it didn't exceed a limit of its own: its node most likely ran out of memory")
     return lines
 
 
