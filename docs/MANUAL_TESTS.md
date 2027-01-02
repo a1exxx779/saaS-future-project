@@ -48,6 +48,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [F16](#f16-a-service-that-leads-to-no-pod) A Service that leads to no pod | real cluster | January 2027 |
 | [F17](#f17-a-web-address-that-leads-nowhere) A web address that leads nowhere | real cluster | not yet |
 | [F18](#f18-a-certificate-that-expires) A certificate that expires | real cluster | not yet |
+| [F19](#f19-an-app-that-asks-for-more-than-it-uses) An app that asks for more than it uses | real cluster | not yet |
 | **Decisions and rules** | | |
 | [D1](#d1-approve-after-a-dry-run) Approve after a dry run | real cluster | partly, December 2026 |
 | [D2](#d2-reject) Reject | partly | December 2026 |
@@ -146,6 +147,7 @@ Every test below works either way. "Approve the fix" means: open **Approvals**, 
 | A Service that leads to no ready pod | 5 minutes |
 | An Ingress or route to a missing Service or port | 5 minutes |
 | A certificate that expires within 21 days | the next report, but a changed one can take an hour |
+| An app is named on Costs | once it was measured for 24 hours |
 | The incident of a certificate closes | within 5 minutes after the new one is in use |
 | A crash incident closes by itself | after the pod ran 5 minutes without a crash |
 | ZELQORA watches an app after a fix | 15 minutes |
@@ -847,6 +849,66 @@ YAML
 The agent looks for cert-manager every 10 minutes, so start it again once more if you don't want to wait. Then, after about a minute, there is an incident for the Certificate `nobody`: cert-manager hasn't issued it yet, and what cert-manager says about it.
 
 **Clean up:** `kubectl -n shop delete certificate/nobody deployment/secure service/secure ingress/secure secret/secure-tls`, then `kubectl delete -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml`, and `rm old.key old.crt new.key new.crt`.
+
+### F19. An app that asks for more than it uses
+
+Needs agent 1.29.0 or newer ([C5](#c5-update-the-agent)) and `metrics-server`.
+
+ZELQORA measures an app for 24 hours before it names it. To wait only 5 minutes, stop the agent, run `export COST_MEASURED_SECONDS=300` in its terminal, and start it again there.
+
+**Do**
+
+```bash
+kubectl -n shop create deployment idle --image=nginx:alpine
+kubectl -n shop set resources deployment idle --requests=cpu=300m,memory=400Mi
+```
+
+Wait about 7 minutes, then open **Costs**.
+
+**You should see**
+
+- Before the 5 minutes are over, under **Apps that ask for too much**, for how long the agent of your cluster has measured.
+- Then `shop/idle`, with the most it used, **Measured for 5 min** or more, 0.1 cores and 128 MiB as enough, and a saving that is called estimated.
+
+**Then**
+
+1. Press **Propose a lower request**. The row says **Waiting for approval**, and nothing changed yet.
+2. Press **Open Approvals**. The card says what the app asks for now and then, for how long it was measured, and that its pods are replaced. Approve it.
+3. This prints `100m` and `128Mi`:
+
+   ```bash
+   kubectl -n shop get deployment idle -o jsonpath='{.spec.template.spec.containers[0].resources.requests}'
+   ```
+
+4. On **Costs**, the app is gone from the list after the next report.
+
+**Now an app that can't do with less.** It is ready only while it asks for 300m:
+
+```bash
+kubectl apply -f - <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: needs-it, namespace: shop}
+spec:
+  selector: {matchLabels: {app: needs-it}}
+  template:
+    metadata: {labels: {app: needs-it}}
+    spec:
+      containers:
+        - name: web
+          image: nginx:alpine
+          resources: {requests: {cpu: 300m}}
+          env:
+            - name: ASKS
+              valueFrom: {resourceFieldRef: {containerName: web, resource: requests.cpu, divisor: 1m}}
+          readinessProbe:
+            exec: {command: [sh, -c, '[ "$ASKS" -ge 300 ]']}
+YAML
+```
+
+Wait about 7 minutes, propose the lower request and approve it. After 2 to 3 minutes, **Costs** says **Not lowered** and why, and `kubectl -n shop get pods` shows `needs-it` as ready. The app asks for 300m again.
+
+**Clean up:** `kubectl -n shop delete deployment idle needs-it`. Then stop the agent, run `unset COST_MEASURED_SECONDS`, and start it again.
 
 ---
 
@@ -1571,6 +1633,7 @@ Cluster (for example minikube in Codespaces):
 - [ ] F16 A Service that leads to no pod
 - [ ] F17 A web address that leads nowhere
 - [ ] F18 A certificate that expires
+- [ ] F19 An app that asks for more than it uses
 
 **Decisions and rules**
 - [ ] D1 Approve after a dry run

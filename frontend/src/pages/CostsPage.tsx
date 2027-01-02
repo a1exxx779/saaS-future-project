@@ -5,9 +5,12 @@ import type { FleetCluster } from '../hooks/useClusters';
 import { useLocalTable } from '../hooks/useLocalTable';
 import type { UserResponse } from '../types/api';
 import { usd } from '../utils/money';
+import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 import type { SortValue } from '../utils/sortRows';
 import { formatCores, formatMemory } from '../utils/usage';
 import { count } from '../utils/words';
+import AppsToLower from '../components/AppsToLower';
+import type { AppsReport } from '../components/AppsToLower';
 import Bar from '../components/Bar';
 import FleetTable, { InCluster } from '../components/FleetTable';
 import type { Column } from '../components/FleetTable';
@@ -41,7 +44,7 @@ interface CostLeak {
   kubectl_cleanup_cmd: string;
 }
 
-interface CostReport {
+interface CostReport extends AppsReport {
   total_monthly_waste_usd: number;
   total_leaks_found: number;
   pricing_source?: string;
@@ -106,9 +109,15 @@ export default function CostsPage({ clusters, setSelectedCluster, user = null }:
     }
   }, []);
 
+  // Also when a fix's status changed on the server: an app that was lowered, or whose fix was undone.
   useEffect(() => {
-    load();
-    return () => { newest.current += 1; };
+    const reload = () => { load(); };
+    reload();
+    window.addEventListener(REMEDIATION_UPDATE_EVENT, reload);
+    return () => {
+      newest.current += 1;
+      window.removeEventListener(REMEDIATION_UPDATE_EVENT, reload);
+    };
   }, [load, clusters.length]);
 
   const leaks = report?.leaks || NO_LEAKS;
@@ -219,6 +228,8 @@ export default function CostsPage({ clusters, setSelectedCluster, user = null }:
           </>
         )}
       </section>
+
+      {report && <AppsToLower report={report} clusters={clusters} setSelectedCluster={setSelectedCluster} canPropose={isAdmin || role === 'operator'} reload={load} />}
 
       {report && (
         <FleetTable

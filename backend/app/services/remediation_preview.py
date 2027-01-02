@@ -33,6 +33,7 @@ from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.services.agent_versions import MIN_DRY_RUN_VERSION, MIN_ROLLBACK_TO_VERSION, MIN_RUNBOOK_VERSION, version_at_least
 from app.services.audit import record_audit_event
 from app.services.direct_collection import is_direct_cluster
+from app.services.fix_planner import amounts_text, reported_amounts, time_text
 from app.services.remediation_policy import ALWAYS_APPROVED_ACTIONS, normalize_action_name
 from app.services.restart_impact import assess_restart_impact, find_deployment
 from app.services.rollback_in_git import images_text
@@ -122,6 +123,15 @@ def dry_run_view(act: RemediationActionDB, cluster: Optional[ClusterDB], now: Op
     return view
 
 
+def cost_facts_of(act: RemediationActionDB) -> dict[str, Any]:
+    """Why a lower request was proposed on the Costs page; empty for every other fix."""
+    try:
+        facts = json.loads(act.cost_facts or "{}")
+    except ValueError:
+        return {}
+    return facts if isinstance(facts, dict) else {}
+
+
 def _change_text(action: str, workload: str, namespace: str, pod: str, act: RemediationActionDB, revision: Optional[str], was: str = "") -> str:
     if action == "restart":
         return f"Restarts every pod of {workload} in {namespace}: each is replaced by a new copy of the same version."
@@ -153,8 +163,10 @@ def _change_text(action: str, workload: str, namespace: str, pod: str, act: Reme
         return f"Makes volume {pod} in {namespace} bigger{was}, to {act.target_size}. Its data stays."
     if action == "lower_requests":
         container, _, numbers = str(act.target_size or "").partition(":")
+        costs = cost_facts_of(act)
+        change = f"from {amounts_text(reported_amounts(costs, 'asked'))} to {amounts_text(reported_amounts(costs, 'lower_to'))}" if costs else f"to {numbers.replace(',', ' and ')}"
         return (
-            f"Lowers what container '{container}' of {workload} in {namespace} asks for, to {numbers.replace(',', ' and ')}, then "
+            f"Lowers what container '{container}' of {workload} in {namespace} asks for, {change}, then "
             "replaces its pods one at a time. Its limits stay as they are."
         )
     if action == "runbook":
@@ -305,6 +317,7 @@ def fix_view(
         "status": act.status,
         "proposed_command": None if came_from_git(act) else act.proposed_command,
         "reason": act.reason,
+        "for_costs": bool(act.cost_facts),
         "target_memory_limit": act.target_memory_limit,
         "approved_by": act.approved_by,
         "approved_at": act.approved_at,
@@ -366,6 +379,13 @@ def build_rollback_plan(
         "the fix as regressed; nothing is undone automatically then."
     )
     stays_open = "the fix is reported as failed or not confirmed and the incident stays open"
+    costs = cost_facts_of(act)
+    if costs:
+        watch = (
+            f"The agent waits for the new pods to be ready ({_ROLLOUT_TIMEOUT_TEXT}), then checks for about 15 s that none of them "
+            f"fails. If {target} has any problem in the {_REGRESSION_WATCH_MINUTES} minutes after, it is said with this fix; nothing is undone automatically then."
+        )
+        stays_open = "the fix is reported as not confirmed"
 
     if action in ("restart", "scale_memory", "lower_requests"):
         again = f" and, as {target} uses OnDelete, replaces pod {pod} again" if on_delete else ""
@@ -421,7 +441,13 @@ def build_rollback_plan(
             caveats.append("With the old limit, the out-of-memory kills come back.")
         elif action == "lower_requests":
             undo = f"Put the old request back by rolling {target} back to the revision before the fix."
-            caveats.append("With the old request, no node can run it.")
+            if costs:
+                measured = time_text(costs.get("measured_seconds"))
+                caveats.append(f"It was measured for {measured}. What the app does less often, such as once a week, isn't in the number.")
+                caveats.append("The bill only gets lower once the cluster needs fewer or smaller nodes.")
+                caveats.append("A new pod often starts before an old one stops. If no node has room for it, the change is undone.")
+            else:
+                caveats.append("With the old request, no node can run it.")
             caveats.append("If the app needs more than it ever used while it was measured, it can run slower or be moved off a full node.")
             caveats.append("If a Helm chart or a Git repository sets the request, lower it there too.")
         else:

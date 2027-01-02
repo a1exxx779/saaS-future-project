@@ -76,3 +76,29 @@
   margin: 8px 0 0;
   padding-left: 18px;
 }
+
+/* Apps that ask for too much: what became of a fix, above the button for the next one. */
+.zq-lower-do {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  max-width: 300px;
+}
+
+.zq-lower-do p {
+  margin: 0;
+}
+
+.zq-section-note.zq-lower-does {
+  margin-bottom: 12px;
+  font-size: var(--text-sm);
+}
+
+.zq-lower-notes {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding-left: 18px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}

@@ -44,10 +44,11 @@ from app.services.kustomize_render import CLAIM
 from app.services.manifest_changes import CannotChange, Change, Declared, Target
 from app.services.pull_request_hosts import opened_by_hand, push_options, request_for
 from app.services.remediation_policy import claim_fix_status, normalize_action_name, record_incident_event
+from app.services.remediation_preview import cost_facts_of
 from app.services.rollback_in_git import GoingBack, going_back, images_in_git, notes_of, title_of
 from app.services.secret_masking import mask_text
 from app.services.self_healing import compute_scaled_memory_limit
-from app.services.stale_fixes import error_is_gone
+from app.services.stale_fixes import error_is_gone, has_a_problem
 from app.services.workload_owner import owner_of, workload_of, workload_revisions
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,8 @@ def can_open(act: RemediationActionDB, cluster: Optional[ClusterDB]) -> bool:
     action = normalize_action_name(act.action_type or "")
     if action == "rollback" and going_back(act.rollback_change) is None:
         return False  # from an agent that doesn't report which images the versions have (before 1.23.0)
+    if act.cost_facts and act.status == "REGRESSED":
+        return False  # the app has a problem since it asks for less: nothing to keep
     return action in GIT_ACTIONS and act.status in ("PENDING_APPROVAL", *_RAN)
 
 
@@ -125,6 +128,7 @@ class _Fix:
     other_clusters: bool
     asks_now: dict[str, float]  # the CPU cores and MiB the waiting pod asks for
     flux: bool  # whether the cluster has Flux
+    why: str  # which reason the pull request gives
     back: Optional[GoingBack] = None  # for a rollback
 
 
@@ -275,6 +279,8 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
             size = dry_run.get("memory_limit") or act.target_memory_limit
         target = Target(workload[0], namespace, workload[1], container or None)
     limit = issue.get("memory_limit_mb")
+    costs = cost_facts_of(act)
+    asks = _mapping(costs.get("asked")) if costs else _mapping(_mapping(issue.get("requests")).get("asked"))
     back = going_back(act.rollback_change) if action == "rollback" else None
     if back and act.status == "COMPLETED":
         back = replace(back, worked=True)  # the fix ran, and with that version the error was gone
@@ -284,7 +290,8 @@ def _fix_of(db: Session, action_id: str, org_id: str) -> _Fix:
         cluster_name=cluster.name or cluster.id, other_clusters=others is not None,
         # Once the fix ran this is the raised one: raising it again would be another fix.
         runs_now_mb=limit if isinstance(limit, (int, float)) and act.status not in _RAN else None,
-        asks_now={k: v for k, v in _mapping(_mapping(issue.get("requests")).get("asked")).items() if isinstance(v, (int, float))},
+        asks_now={k: v for k, v in asks.items() if isinstance(v, (int, float))},
+        why="costs" if costs else action,
         flux=any(_mapping(n).get("namespace") == "flux-system" for n in _listed(telemetry, "namespaces")),
         back=back,
     )
@@ -399,6 +406,7 @@ def _title(fix: _Fix, changed: list[_Changed]) -> str:
 _WHY = {
     "scale_memory": "Container {container} used more memory than its limit, so Kubernetes killed it (OOMKilled).",
     "lower_requests": "Container {container} asks for more than any node of the cluster has, so its pod can't start.",
+    "costs": "Container {container} asks for much more than it uses. What it doesn't use is paid for all the same.",
     "grow_volume": "The volume is almost full. Apps that write to it fail when it is.",
     "rollback": "The version in Git failed in the cluster.",
 }
@@ -424,7 +432,7 @@ def _body(fix: _Fix, container: Optional[str], changed: list[_Changed], notes: l
     lines = [
         f"ZELQORA proposes this for {kind} `{fix.target.name}` in namespace `{fix.namespace}`, on cluster `{cluster}`.",
         "",
-        f"**Why:** {_WHY[fix.action].format(container=f'`{container}`')}",
+        f"**Why:** {_WHY[fix.why].format(container=f'`{container}`')}",
         "",
         "**What changes:**",
         *(f"- {c.what[0].upper()}{c.what[1:]}: {f'{c.was} to {c.becomes}' if c.was else f'{c.becomes} (it had none here)'}" for c in changed),
@@ -598,13 +606,15 @@ def follow_pull_requests(
             continue
         if not issues_known:
             continue
-        gone = error_is_gone(db, act)
+        # Nothing was broken when it was proposed to lower costs: it worked when the app has no problem with it.
+        costs = bool(act.cost_facts)
+        gone = not has_a_problem(db, cluster_id, act.namespace or "default", act.pod_name, owner_of(act)) if costs else error_is_gone(db, act)
         volume = normalize_action_name(act.action_type or "") == "grow_volume"
         what = _NEW_SIZE if volume else _NEW_VERSION
         if gone and now - seen >= SETTLED_AFTER:
-            _end(db, act, "COMPLETED", f"{what}, and the error is gone.", now_iso, ended)
+            _end(db, act, "COMPLETED", f"{what}, and {'it has no problem' if costs else 'the error is gone'}.", now_iso, ended)
         elif not gone and now - seen >= NO_HELP_AFTER:
-            _end(db, act, "UNVERIFIED", f"{what}, but the error is still there.", now_iso, ended)
+            _end(db, act, "UNVERIFIED", f"{what}, but {'it has a problem now' if costs else 'the error is still there'}.", now_iso, ended)
     return ended
 
 

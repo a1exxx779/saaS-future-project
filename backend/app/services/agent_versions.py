@@ -79,6 +79,11 @@ _ADDED = [
         "A certificate that expires soon, or that cert-manager couldn't issue or renew, is reported. The Helm chart of this "
         "version adds the read permissions for it.",
     ),
+    (
+        "1.29.0",
+        "The Costs page names the apps that ask for much more than they use, with the request that would be enough. The Helm "
+        "chart of this version adds the read permission for it.",
+    ),
 ]
 
 

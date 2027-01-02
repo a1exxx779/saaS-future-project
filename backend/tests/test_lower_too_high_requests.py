@@ -649,7 +649,7 @@ def test_a_busy_day_does_not_count_forever(kube):
     [seen] = agent._USED.values()
     kube.scan(half - 60)
     kube.scan(60)
-    assert agent.most_used(seen)[0] == 900, "the last 12 hours count, and the 12 before them"
+    assert agent.most_used(seen)[0] == 900, "the last 24 hours count, and the 24 before them"
     kube.scan(half)
     assert agent.most_used(seen)[0] == 10 and seen["last"] - seen["since"] == half
     kube.apps.clear()

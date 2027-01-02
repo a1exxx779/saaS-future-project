@@ -78,6 +78,11 @@ def _infer_provider_from_telemetry(cluster: object, raw_telemetry: dict) -> str 
     return explicit
 
 
+def pricing_of(cluster: object, raw_telemetry: dict, rates: dict | None = None) -> dict:
+    """What a core, a GiB of memory and a GiB of storage cost a month where this cluster runs."""
+    return _resolve_provider_pricing(_infer_provider_from_telemetry(cluster, raw_telemetry), rate_table=rates)
+
+
 def calculate_idle_cost_leaks(
     clusters: list,
     *,
@@ -105,10 +110,7 @@ def calculate_idle_cost_leaks(
         c_name = getattr(c, "name", "Cluster")
         c_id = getattr(c, "id", None)
         raw_telemetry = _load_raw_telemetry(c)
-        provider_pricing = _resolve_provider_pricing(
-            _infer_provider_from_telemetry(c, raw_telemetry),
-            rate_table=provider_rates,
-        )
+        provider_pricing = pricing_of(c, raw_telemetry, provider_rates)
 
         namespaces = list(getattr(c, "namespaces", []) or [])
         if not namespaces and isinstance(raw_telemetry.get("namespaces"), list):

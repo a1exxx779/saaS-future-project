@@ -392,7 +392,7 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
     actions = [
         act
         for act in db.query(RemediationActionDB)
-        .filter(RemediationActionDB.cluster_id == inc.cluster_id, action_ns, within(RemediationActionDB.queued_at))
+        .filter(RemediationActionDB.cluster_id == inc.cluster_id, RemediationActionDB.cost_facts.is_(None), action_ns, within(RemediationActionDB.queued_at))
         .order_by(RemediationActionDB.queued_at.desc())
         if same_target(act.action_type, act.pod_name, inc.pod_name, owner_of(act), owner_of(inc))
     ]

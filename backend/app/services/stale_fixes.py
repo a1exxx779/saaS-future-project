@@ -7,6 +7,7 @@ it can be wrong:
 - its workload (a Deployment, or with agent 1.14.0+ a StatefulSet or DaemonSet) moved to another version: a rollback
   would then undo the newer release, not the failing one;
 - it waited longer than APPROVAL_EXPIRY_HOURS (default 24) for approval, or since its approval;
+- it was proposed to lower costs, and the app has a problem since (Growth item 2);
 - its cluster is connected with a kubeconfig (item 26, part C): nothing runs fixes there, so it would wait forever
   and, as the workload's one open fix, block any other.
 
@@ -116,6 +117,11 @@ def stale_reason(
     now = now or datetime.now(timezone.utc)
     action = normalize_action_name(act.action_type or "")
     namespace = act.namespace or "default"
+    again = "If the error is still there, a new fix is proposed"
+    if act.cost_facts:
+        if has_a_problem(db, act.cluster_id, namespace, act.pod_name, owner_of(act)):
+            return "Not run: the app has a problem now, which must be solved before it gets less. Propose it again on the Costs page afterwards."
+        again = "If the app still asks for too much, propose it again on the Costs page"
 
     since = parse_utc_datetime(act.approved_at) if act.status == "PENDING" and act.approved_at else None
     since = since or parse_utc_datetime(act.queued_at)
@@ -123,7 +129,7 @@ def stale_reason(
     # One in a pull request waits for the people who review it, as long as they need.
     if act.status != "PULL_REQUEST" and since is not None and (now - since).total_seconds() > hours * 3600:
         waited = "since it was approved" if act.status == "PENDING" and act.approved_at else "for approval"
-        return f"Not run: it waited more than {hours:g} hours {waited}. If the error is still there, a new fix is proposed."
+        return f"Not run: it waited more than {hours:g} hours {waited}. {again}."
 
     workload = workload_of(act.pod_name or "", owner_of(act))
     if act.target_revision and action in REVISION_BOUND_ACTIONS and revisions and workload:
@@ -135,12 +141,22 @@ def stale_reason(
             moved = f"from revision {act.target_revision} to {current}" if kind == "Deployment" else "to another version"
             return (
                 f"Not run: {kind.lower()} {name} moved {moved} since this fix "
-                f"was proposed{undo}. If the error is still there, a new fix is proposed for the current version."
+                f"was proposed{undo}. {again}{'' if act.cost_facts else ' for the current version'}."
             )
 
-    if error_is_gone(db, act):
+    if not act.cost_facts and error_is_gone(db, act):
         return "Not run: the error it was for went away before it ran."
     return None
+
+
+def has_a_problem(db: Session, cluster_id: str, namespace: str, pod_name: Optional[str], owner: Any) -> bool:
+    """Whether this app has an open incident."""
+    return any(
+        same_target("lower_requests", inc.pod_name, pod_name, owner_of(inc), owner)
+        for inc in db.query(IncidentDB).filter(
+            IncidentDB.cluster_id == cluster_id, IncidentDB.status == "ACTIVE", or_(IncidentDB.namespace == namespace, IncidentDB.namespace.is_(None))
+        )
+    )
 
 
 def error_is_gone(db: Session, act: RemediationActionDB) -> bool:

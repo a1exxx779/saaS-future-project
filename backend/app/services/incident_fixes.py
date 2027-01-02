@@ -43,7 +43,7 @@ def _latest_fixes(db: Session, user: UserDB, incidents: list[IncidentDB]) -> dic
     query = (
         scoped_query(db, RemediationActionDB, user)
         .options(load_only(*_OF_A_FIX))
-        .filter(RemediationActionDB.cluster_id.in_({inc.cluster_id for inc in incidents}))
+        .filter(RemediationActionDB.cluster_id.in_({inc.cluster_id for inc in incidents}), RemediationActionDB.cost_facts.is_(None))
     )
     starts, ends = [start for start, _ in windows.values()], [end for _, end in windows.values()]
     if starts and None not in starts:

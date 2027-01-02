@@ -349,6 +349,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Other crash loops:** offers a restart, and says plainly that it only helps if the cause was temporary. The last error from the logs is shown. After a restart that didn’t help, it isn’t offered again for an hour.',
       '**Stuck deleting (Terminating):** clears the pod’s finalizers, after asking you to confirm. When ZELQORA proposes this one itself, it always waits for approval.',
       '**Asks for more than any node has:** the app waits forever (Pending). If its working copies were measured, ZELQORA proposes the request that is enough for what they really used, and always asks first. Without a measurement (it needs metrics-server) it explains the problem and proposes no number.',
+      '**Asks for much more than it uses:** nothing is broken, but it costs money. An operator can propose a lower request on the **Costs** page. It always waits for approval.',
       '**No automatic fix:** waiting for a node for another reason (Pending), a volume that can’t be attached, an init container that never finishes, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
       '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do. It can run the job again, as a new job, or make the volume bigger by half when its storage allows that. Both always wait for approval, also when you start them: some jobs must not run twice, and a volume can’t be made smaller again. After somebody rejects one, or when it didn’t help, ZELQORA doesn’t propose it again for the same incident. Where it can’t tell how full a volume is, the cluster’s window says why.',
       '**A Service that leads to no ready pod:** its callers get no answer, and Kubernetes doesn’t call that an error. ZELQORA says why: no pod has the labels it looks for, its pods weren’t created or aren’t ready, or they have no port of the name it uses. It proposes no fix, because only you know which side is wrong. An app scaled to zero is no problem. When the app itself crashes, its own incident names the Service. Whether anything listens on a port given as a number, Kubernetes doesn’t say, and neither can ZELQORA.',
@@ -364,9 +365,9 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       '**Not unless you set it up that way.** A new agent is read-only. Once you give it permission to fix things, an admin chooses the rules for each cluster under **Automation**, on the **Rules** page:',
     bulletPoints: [
-      '**No rules saved yet:** a fix an operator clicks runs directly, except running a job again and making a volume bigger. A fix ZELQORA proposes waits for approval.',
+      '**No rules saved yet:** a fix an operator clicks runs directly, except running a job again, making a volume bigger and lowering a request to save costs. A fix ZELQORA proposes waits for approval.',
       '**Ask first:** every fix waits for approval, clicked ones too.',
-      '**Run without asking:** fixes run at once. Running a job again and making a volume bigger always wait, and so do clearing finalizers, lower requests and runbooks that ZELQORA proposes.',
+      '**Run without asking:** fixes run at once. Running a job again, making a volume bigger and lowering a request to save costs always wait, and so do clearing finalizers, lower requests and runbooks that ZELQORA proposes.',
       '**No fixes:** ZELQORA changes nothing.',
       '**Before you approve:** the **Approvals** page links to the incident and shows what would change, what your users would notice, how it can be undone, and the result of a dry run that Kubernetes checks without changing anything.',
       '**If you reject a fix:** nothing changes, and ZELQORA doesn’t propose it again while the incident is open. For an app, that lasts at least 24 hours, or until it runs a new version. An operator can still start it.',
@@ -536,6 +537,21 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Which cloud:** the agent (1.14.0 or later) reads it from the cluster’s nodes. When the nodes don’t say, the provider chosen when the cluster was added counts.',
     ],
     tip: 'Usage comes from metrics-server. Without it in the cluster, ZELQORA doesn’t guess: it skips those namespaces and says how many.',
+  },
+  {
+    id: 'lower-requests-from-costs',
+    category: 'finops',
+    question: 'Can ZELQORA lower what an app asks for?',
+    tags: ['requests', 'cpu', 'memory', 'rightsizing', 'savings', 'cost', 'autoscaler', 'undo'],
+    answer: 'Yes, once somebody approves it. The **Costs** page names the apps that ask for more than twice the most they used:',
+    bulletPoints: [
+      '**Measured first:** for at least 24 hours, by the agent (1.29.0 or later). What an app does less often, such as once a week, isn’t in the numbers, so the page says how long it was measured.',
+      '**What changes:** the app’s pods are replaced by ones that ask for half as much again as the most they used. Limits stay as they are.',
+      '**If it isn’t enough:** when the new pods don’t become ready, the app gets its old request back.',
+      '**Left out, with the reason:** apps whose autoscaler counts copies in percent of the request, and apps whose requests another program sets.',
+      '**The saving** is an estimate. The bill gets lower once the cluster needs fewer or smaller nodes.',
+    ],
+    tip: 'Deleting an unused volume stays a step for you, because it deletes the data.',
   },
   {
     id: 'executive-sla-reporting',

@@ -33,7 +33,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-AGENT_VERSION = "1.28.0"
+AGENT_VERSION = "1.29.0"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("zelqora-agent")
@@ -1510,8 +1510,10 @@ def collect_volume_issues(claims: list[dict] | None, nodes: list[dict], pods: li
 # --- Requests that no node can satisfy (agent 1.21.0) -----------------------------------------------------------------
 # A pod that asks for more CPU or memory than any node has waits forever. How much is enough, only the app's own use tells:
 # the agent keeps the most that each container of a working copy used, as metrics-server measured it. In two windows, so
-# that the last 12 to 24 hours count, and one busy day not forever.
-USAGE_WINDOW_SECONDS = 12 * 3600
+# that the last 24 to 48 hours count, and one busy day not forever.
+USAGE_WINDOW_SECONDS = 24 * 3600
+# An app that wasn't measured for longer than this (no metrics, no ready copy) wasn't measured in that time.
+USAGE_GAP_SECONDS = 900
 # The figures of a few seconds would say little.
 USAGE_MEASURED_SECONDS = 300
 # The fix asks for half as much again as the container ever used, and never for less than its working copies do. When those
@@ -1521,8 +1523,8 @@ _LEAST_REQUEST = (100, 128)
 _REQUEST_STEP = (10, 16)
 _RESOURCES = ("cpu", "memory")
 _LOWERED_KINDS = {"deployment", "statefulset"}
-# (namespace, kind, workload, container) -> since when it is measured and the last time, the most it used in this window and
-# in the one before, and what it asks for; all in millicores and MiB.
+# (namespace, kind, workload, container) -> since when it is measured, the last time and for how many seconds (also those of
+# this window alone), the most it used in this window and in the one before, and what it asks for, in millicores and MiB.
 _USED: dict[tuple[str, str, str, str], dict] = {}
 
 
@@ -1621,9 +1623,12 @@ def remember_usage(pods: list[dict], usage: dict[tuple[str, str], dict[str, tupl
             key = (ns, kind, owner["owner_name"], name)
             seen = _USED.get(key)
             if seen is None:
-                seen = _USED[key] = {"since": now, "window": now, "most": (0.0, 0.0), "before": (0.0, 0.0)}
-            elif now - seen["window"] >= USAGE_WINDOW_SECONDS:
-                seen.update(since=seen["window"], window=now, before=seen["most"], most=(0.0, 0.0))
+                seen = _USED[key] = {"since": now, "last": now, "window": now, "measured": 0.0, "in_window": 0.0, "most": (0.0, 0.0), "before": (0.0, 0.0)}
+            elif 0 < now - seen["last"] <= USAGE_GAP_SECONDS:  # not once more for each copy
+                seen["measured"] += now - seen["last"]
+                seen["in_window"] += now - seen["last"]
+            if now - seen["window"] >= USAGE_WINDOW_SECONDS:
+                seen.update(since=seen["window"], window=now, measured=seen["in_window"], in_window=0.0, before=seen["most"], most=(0.0, 0.0))
             cores, mib = measured[name]
             seen.update(last=now, asks=_asks_for(container), most=(max(seen["most"][0], cores * 1000), max(seen["most"][1], mib)))
     for key in [k for k, seen in _USED.items() if now - seen["last"] > USAGE_WINDOW_SECONDS]:
@@ -1676,7 +1681,7 @@ def too_high_request(pod: dict, nodes: list[dict], pods: list[dict], events: lis
     seen = _USED.get((str(meta.get("namespace") or "default"), kind, owner["owner_name"], container))
     if seen is None:
         return facts("unmeasured" if measured else "no_metrics", container=container)
-    seconds = seen["last"] - seen["since"]
+    seconds = seen["measured"]
     if seconds < _whole_number_from_env("USAGE_MEASURED_SECONDS", USAGE_MEASURED_SECONDS, 10, 86400):
         return facts("measuring" if now - seen["last"] < 120 else "unmeasured", container=container)
     enough = {r: enough_for(seen, r, asks[container][r]) for r in over}
@@ -1731,6 +1736,150 @@ def must_replace_waiting_pod(action: str, kind: str, pod_obj: dict | None) -> bo
     """Whether the fix has to delete the waiting pod: a StatefulSet doesn't replace one that never got ready, also not
     after its template changed. Nothing is lost, as this pod never ran."""
     return action == "lower_requests" and kind == "statefulset" and ((pod_obj or {}).get("status") or {}).get("phase") == "Pending"
+
+
+# --- Apps that ask for much more than they use (agent 1.29.0) ---------------------------------------------------------
+# What they don't use is paid for all the same. The Costs page names them with the request that would be enough. A day at
+# least: a shorter measurement could have seen only the night. It still misses what an app does once a week, so how long it
+# was measured is said with the number.
+COST_MEASURED_SECONDS = 24 * 3600
+MAX_CHEAPER_REQUESTS = 50
+MAX_LEFT_OUT = 20
+# Less than this, over all copies together, isn't worth replacing an app's pods: millicores and MiB.
+_WORTH_LOWERING = (100, 128)
+# The cluster's own apps: a provider's add-on manager would put their requests back.
+_SYSTEM_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
+APP_SETTINGS_RECHECK_SECONDS = 300
+# When they were read, what stands in the way of a lower request by (namespace, kind, app), and why it isn't known.
+_APP_SETTINGS: dict = {"at": None, "apps": None, "why": ""}
+
+
+def _works_in_percent(autoscaler: dict) -> set[int]:
+    """The requests (0: CPU, 1: memory) in percent of which a HorizontalPodAutoscaler counts the copies. With a lower request
+    the same use is more percent, so it would start more copies."""
+    metrics = (autoscaler.get("spec") or {}).get("metrics")
+    if metrics is None:
+        return {0, 1}  # its oldest form (autoscaling/v1), which says only a part
+    found = set()
+    for metric in metrics:
+        of = metric.get("resource") or metric.get("containerResource") or {}
+        if (of.get("target") or {}).get("type") == "Utilization" and of.get("name") in _RESOURCES:
+            found.add(_RESOURCES.index(of["name"]))
+    return found
+
+
+def _read_app_settings() -> tuple[dict | None, str]:
+    """For each Deployment and StatefulSet: (who or what would undo a lower request or keep it from arriving, or "", the
+    requests an autoscaler works with). None and why when that can't be read."""
+    try:
+        autoscalers = run_kubectl_json(["get", "horizontalpodautoscalers.autoscaling", "-A"])["items"]
+        workloads = run_kubectl_json(["get", "deployments,statefulsets", "-A"])["items"]
+    except ClusterUnreadable as exc:
+        logger.warning("%s. The Costs page can't name apps without it.", exc)
+        return None, "not_allowed" if "forbidden" in str(exc).lower() else "unreadable"
+    apps: dict[tuple[str, str, str], tuple[str, set[int]]] = {}
+    for item in workloads:
+        meta, spec = item.get("metadata") or {}, item.get("spec") or {}
+        why = (
+            "operator" if _controller_of(item)  # a database operator, for example, writes its StatefulSet's requests itself
+            else "on_delete" if (spec.get("updateStrategy") or {}).get("type") == "OnDelete"
+            else "paused" if spec.get("paused")
+            else ""
+        )
+        apps[(str(meta.get("namespace") or "default"), str(item.get("kind")).lower(), str(meta.get("name")))] = (why, set())
+    for item in autoscalers:
+        of = (item.get("spec") or {}).get("scaleTargetRef") or {}
+        key = (str((item.get("metadata") or {}).get("namespace") or "default"), str(of.get("kind")).lower(), str(of.get("name")))
+        if key in apps:
+            apps[key][1].update(_works_in_percent(item))
+    return apps, ""
+
+
+def _app_settings(wanted: set[tuple[str, str, str]], now: float) -> tuple[dict | None, str]:
+    """Read again every few minutes, and for an app that is new."""
+    known, at = _APP_SETTINGS["apps"], _APP_SETTINGS["at"]
+    if at is None or now - at >= APP_SETTINGS_RECHECK_SECONDS or (known is not None and not wanted <= known.keys()):
+        apps, why = _read_app_settings()
+        _APP_SETTINGS.update(at=now, apps=apps, why=why)
+    return _APP_SETTINGS["apps"], _APP_SETTINGS["why"]
+
+
+def _steady(pods: list[dict]) -> bool:
+    """Whether all copies work and are of one version."""
+    return len({str(((p.get("metadata") or {}).get("labels") or {}).get("pod-template-hash")) for p in pods}) == 1 and all(
+        _pod_ready(p) and not (p.get("metadata") or {}).get("deletionTimestamp") for p in pods
+    )
+
+
+def collect_cheaper_requests(pods: list[dict], measured: bool, now: float) -> dict:
+    """The apps that ask for more than twice the most they ever used, and the request that would be enough. CPU in cores,
+    memory in MiB. `why` is the reason when nothing can be said; `measuring` counts the apps that look like it but weren't
+    measured for long enough; `left_out` has those whose request something else decides."""
+    needs = _whole_number_from_env("COST_MEASURED_SECONDS", COST_MEASURED_SECONDS, 10, 86400)
+    out = {
+        "needs_seconds": needs, "longest_seconds": int(max((s["measured"] for s in _USED.values()), default=0)), "measuring": 0,
+        "why": "" if _USED or measured else "no_metrics", "left_out": [], "apps": [],
+    }
+    copies: dict[tuple[str, str, str], list[dict]] = {}
+    for pod in pods:
+        meta = pod.get("metadata") or {}
+        owner = _pod_owner(meta)
+        kind = _WORKLOAD_KINDS.get(owner["owner_kind"])
+        if kind in _LOWERED_KINDS and (pod.get("status") or {}).get("phase") not in ("Succeeded", "Failed"):
+            copies.setdefault((str(meta.get("namespace") or "default"), kind, owner["owner_name"]), []).append(pod)
+
+    def shown(values: dict[int, float]) -> dict:
+        return {_RESOURCES[r]: round(v / 1000, 3) if r == 0 else round(v) for r, v in values.items()}
+
+    def cheaper(seen: dict, app: list[dict], container: str, left: set[int]) -> tuple[dict, dict]:
+        """What to ask for instead, and what that saves over all copies."""
+        spec, most = app[0].get("spec") or {}, most_used(seen)
+        lower = {r: enough_for(seen, r, seen["asks"][r]) for r in left if seen["asks"][r] > 2 * most[r]}
+        now_asked, then = pod_asks_for(spec), pod_asks_for(spec, container, lower)
+        saves = {r: (now_asked[r] - then[r]) * len(app) for r in lower}
+        lower = {r: v for r, v in lower.items() if v < seen["asks"][r] and saves[r] >= _WORTH_LOWERING[r]}
+        return lower, {r: saves[r] for r in lower}
+
+    found, measuring = [], set()
+    for (ns, kind, name, container), seen in _USED.items():
+        app = copies.get((ns, kind, name))
+        if ns in _SYSTEM_NAMESPACES or not app or now - seen["last"] > USAGE_GAP_SECONDS or not _steady(app):
+            continue
+        if not cheaper(seen, app, container, {0, 1})[0]:
+            continue
+        if seen["measured"] < needs:
+            measuring.add((ns, kind, name))
+        else:
+            found.append(((ns, kind, name), container, seen, app))
+    out["measuring"] = len(measuring)
+    if not found:
+        return out
+    settings, out["why"] = _app_settings({key for key, *_rest in found}, now)
+    if settings is None:
+        return out
+    left_out: dict[tuple[str, str, str], str] = {}
+    for key, container, seen, app in found:
+        if key not in settings:
+            continue
+        why, held = settings[key]
+        if "vpaUpdates" in ((app[0].get("metadata") or {}).get("annotations") or {}):
+            why = "vpa"
+        lower, saves = ({}, {}) if why else cheaper(seen, app, container, {0, 1} - held)
+        if not lower:
+            left_out.setdefault(key, why or "autoscaler")
+            continue
+        ns, kind, name = key
+        out["apps"].append({
+            "namespace": ns, "kind": "Deployment" if kind == "deployment" else "StatefulSet", "name": name, "container": container,
+            "pod_name": str((app[0].get("metadata") or {}).get("name")), "copies": len(app), "measured_seconds": int(seen["measured"]),
+            "asked": shown({r: seen["asks"][r] for r in lower}), "used": shown({r: most_used(seen)[r] for r in lower}),
+            "lower_to": shown(lower), "saves": shown(saves),
+        })
+    out["left_out"] = [{"namespace": ns, "name": name, "why": why} for (ns, _kind, name), why in sorted(left_out.items())][:MAX_LEFT_OUT]
+    # A core costs about as much as 7 GiB.
+    out["apps"].sort(key=lambda a: (-(a["saves"].get("cpu", 0) * 7 + a["saves"].get("memory", 0) / 1024), a["namespace"], a["name"], a["container"]))
+    del out["apps"][MAX_CHEAPER_REQUESTS:]
+    return out
 
 
 _RBAC_PROFILES = ("readonly", "remediation", "remediation-namespaced")
@@ -3106,6 +3255,7 @@ def collect_cluster_telemetry(cluster_name: str):
         "workloads": workloads[:2000],
         "deployments": deployments[:500],
         "workload_revisions": collect_workload_revisions(),
+        "cheaper_requests": collect_cheaper_requests(pods_list, usage_measured, scanned_at),
         "configmaps": configmaps[:500],
         "pvcs": pvcs[:1000],
         "security_findings": most_severe_findings(security_findings),
