@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.10.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.9.0...zelqora-v2.10.0) (2027-01-02)
+
+
+### Features
+
+* **access:** give teams a role and the clusters it is for ([111f4c2](https://github.com/a1exxx779/saaS-future-project/commit/111f4c2b7c30fbb547379d857091b4ff7fff74b0))
+* **access:** limit a member to chosen clusters ([11c509b](https://github.com/a1exxx779/saaS-future-project/commit/11c509ba3e583b188ea4124e99268b49cd5e8d5e))
+* **agent:** report certificates that expire or couldn't be renewed ([6250cc7](https://github.com/a1exxx779/saaS-future-project/commit/6250cc7bc1f22b50892533e0fdc5712f635ce1f4))
+* **agent:** report Services that lead to no ready pod ([b0286cb](https://github.com/a1exxx779/saaS-future-project/commit/b0286cba97cca2e13aba419626ccbb2c83d30c52))
+* **agent:** report web addresses that lead to a missing Service ([a56ba5d](https://github.com/a1exxx779/saaS-future-project/commit/a56ba5d35e878701e4e622462864e41877b629c5))
+* **api:** let an organization's own scripts read ZELQORA with a key ([8239af7](https://github.com/a1exxx779/saaS-future-project/commit/8239af745264b45033ef2c8017a2ff4b104f66b6))
+* **copilot:** tell the AI the cause, the planned fix and the age of each report ([98b930f](https://github.com/a1exxx779/saaS-future-project/commit/98b930f2abfa1bbb151e124b12833a364f2c34e2))
+* **costs:** name the apps that ask for too much, and propose a lower request ([b3a4511](https://github.com/a1exxx779/saaS-future-project/commit/b3a4511fe789a4b57c1b857ecebb7d3c770f741f))
+* **diagnosis:** tell the AI what fails, with the agent's figures ([aecad2a](https://github.com/a1exxx779/saaS-future-project/commit/aecad2abddb994e09fdef6a9e2e6b66f06c22f78))
+* remove the simulated terminal ([63eb62d](https://github.com/a1exxx779/saaS-future-project/commit/63eb62df7ed65246330bbc00adce41eb94147de9))
+* **ui:** steam round the doors of the sign-in page ([7f9cec1](https://github.com/a1exxx779/saaS-future-project/commit/7f9cec17d5c25f4ad4707450234a8b84a3f0ccd8))
+
+
+### Bug Fixes
+
+* **agent:** call a killed app out of memory only when Kubernetes does, and report init containers that never finish ([385ea56](https://github.com/a1exxx779/saaS-future-project/commit/385ea56f4025d894960419d787959845edf1d783))
+* **copilot:** send people to the incident for fixes the chat can't send ([5b7d4fa](https://github.com/a1exxx779/saaS-future-project/commit/5b7d4faf4a171998e6746686d09ce9060fdd667c))
+* **diagnosis:** tell the AI that exit code 137 only means killed ([8a2c802](https://github.com/a1exxx779/saaS-future-project/commit/8a2c802f6e2d4276e1ce17205608757c6c9c52b1))
+* **remediation:** call the next step what it is in the cluster's problems ([e7863fd](https://github.com/a1exxx779/saaS-future-project/commit/e7863fd2065fd550dfa686cc47a625d1d599d54d))
+* **remediation:** say to remove the cause after a job was run again in vain ([19652a4](https://github.com/a1exxx779/saaS-future-project/commit/19652a41899d366b25c71f7d0ae452fdc2cf004b))
+* **remediation:** say when a rolled-back version was released again ([32c8b5a](https://github.com/a1exxx779/saaS-future-project/commit/32c8b5a3c41e75a6dae2de427bd294931ca75f56))
+* **ui:** open the part of the rules that has to change, every time ([9cabc7c](https://github.com/a1exxx779/saaS-future-project/commit/9cabc7c917bd3429b3898eea76535fa9b20a520e))
+
 ## [2.9.0](https://github.com/a1exxx779/saaS-future-project/compare/zelqora-v2.8.0...zelqora-v2.9.0) (2026-12-31)
 
 
