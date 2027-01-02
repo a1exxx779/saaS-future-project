@@ -72,9 +72,9 @@ _AUDIT_FIELDS = (
     "id", "org_id", "action", "actor_id", "actor_email", "target", "result", "ip_address", "details", "prev_hash",
     "entry_hash", "created_at",
 )
-_MEMBER_FIELDS = ("id", "email", "full_name", "role", "is_active", "mfa_enabled", "created_at")
+_MEMBER_FIELDS = ("id", "email", "full_name", "role", "cluster_ids_json", "is_active", "mfa_enabled", "created_at")
 _GROUP_FIELDS = ("id", "name", "role", "created_at")
-_INVITE_FIELDS = ("id", "email", "role", "created_by", "created_at", "expires_at", "used_at")
+_INVITE_FIELDS = ("id", "email", "role", "cluster_ids_json", "created_by", "created_at", "expires_at", "used_at")
 
 _ROWS_AT_A_TIME = 1000
 

@@ -8,7 +8,7 @@ import { clusterState } from '../utils/clusterState';
 import type { ClusterHealth } from '../utils/clusterHealth';
 import { findMatches } from '../utils/commandSearch';
 import { soundFx } from '../utils/audioFx';
-import { hasRole } from '../utils/roles';
+import { canConnectClusters } from '../utils/roles';
 import type { DialogName } from '../hooks/useDialogs';
 import type { FleetCluster } from '../hooks/useClusters';
 import type { TabId, UserResponse } from '../types/api';
@@ -29,7 +29,7 @@ interface CommandGroup {
 }
 
 export interface CommandPaletteProps {
-  user: Pick<UserResponse, 'role' | 'can_invite_organizations'> | null;
+  user: Pick<UserResponse, 'role' | 'can_invite_organizations' | 'limited_to_clusters'> | null;
   clusters: FleetCluster[];
   onClose: () => void;
   onOpenPage: (page: TabId) => void;
@@ -87,7 +87,7 @@ export default function CommandPalette({
       };
     });
     const actions: Command[] = [
-      ...(hasRole(user, 'operator')
+      ...(canConnectClusters(user)
         ? [{ id: 'connect', label: 'Connect a cluster', keywords: 'add new agent install', icon: Plus, run: () => onOpenDialog('addCluster') }] : []),
       ...(user ? [{ id: 'copilot', label: 'Ask the copilot', keywords: 'ai chat question', icon: Bot, run: onOpenCopilot }] : []),
       ...(user ? [{ id: 'security', label: 'Show the security checks', keywords: 'trivy vulnerabilities score audit', icon: Shield, run: () => onOpenDialog('security') }] : []),

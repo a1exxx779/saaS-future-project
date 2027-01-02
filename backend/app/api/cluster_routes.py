@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.telemetry_routes import broadcaster
 from app.core.cache import clusters_list_key, response_cache
+from app.core.cluster_access import ALL_CLUSTERS_EVENT, allowed_clusters
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.egress import is_strict_environment
-from app.core.rbac import get_scoped_cluster, require_role, scoped_query
+from app.core.rbac import get_scoped_cluster, require_every_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
     ClusterDB,
@@ -94,6 +95,7 @@ class ClusterAddRequest(BaseModel):
 @router.post("/clusters/validate")
 def validate_cluster_credentials(req: ClusterAddRequest, user: UserDB = Depends(require_role("operator"))):
     """Pre-flight connection probe to test Kubeconfig validity and network reachability without saving to database."""
+    require_every_cluster(user)
     if not req.is_mock and not kubeconfig_clusters_enabled():
         # The probe connects to whatever server the kubeconfig names: off with kubeconfig clusters.
         raise HTTPException(status_code=403, detail=KUBECONFIG_CLUSTERS_OFF)
@@ -170,8 +172,9 @@ def list_clusters(
     """One page of the org's clusters, oldest first, each as a summary: `GET /clusters/{id}` has its pods, nodes and
     namespaces. `X-Total-Count` gives the number of clusters and, when there are more, `Link: <...>; rel="next"` the
     next page."""
-    cache_key = clusters_list_key(user.org_id, f"{offset}:{limit}")
-    cached = response_cache.get(cache_key)
+    # Somebody limited to chosen clusters gets another list than the rest of the organization: a cached one could be either.
+    cache_key = None if allowed_clusters(user) is not None else clusters_list_key(user.org_id, f"{offset}:{limit}")
+    cached = response_cache.get(cache_key) if cache_key else None
     if cached is not None:
         _set_page_headers(request, response, cached["total"], limit, offset)
         return cached["items"]
@@ -181,7 +184,8 @@ def list_clusters(
     clusters_db = query.options(selectinload(ClusterDB.token)).order_by(ClusterDB.created_at, ClusterDB.id).offset(offset).limit(limit).all()
 
     summaries = [summarize(stored_overview(c, SUMMARY_LISTS)) for c in clusters_db]
-    response_cache.set(cache_key, {"total": total, "items": summaries}, ttl_seconds=5)
+    if cache_key:
+        response_cache.set(cache_key, {"total": total, "items": summaries}, ttl_seconds=5)
     _set_page_headers(request, response, total, limit, offset)
     return summaries
 
@@ -198,6 +202,7 @@ def cluster_connection_options(user: UserDB = Depends(require_role("viewer"))):
 @router.get("/clusters/discover")
 def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("operator"))):
     """Scans ~/.kube/config for available contexts and returns discoverable clusters (local/dev only unless explicitly enabled)."""
+    require_every_cluster(user)
     local_disc_enabled = os.getenv("LOCAL_DISCOVERY_ENABLED", "false").strip().lower() in ("1", "true", "yes")
     if is_strict_environment() and not local_disc_enabled:
         raise HTTPException(
@@ -254,12 +259,11 @@ def discover_local_kubeconfig_clusters(user: UserDB = Depends(require_role("oper
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterOverview)
 def get_cluster_detail(cluster_id: str, db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
+    cluster = get_scoped_cluster(db, cluster_id, user)  # before the cache, which doesn't know who may see it
     cache_key = f"cluster_detail_{user.org_id}_{cluster_id}"
     cached = response_cache.get(cache_key)
     if cached:
         return cached
-
-    cluster = get_scoped_cluster(db, cluster_id, user)
 
     overview = stored_overview(cluster)
 
@@ -311,6 +315,7 @@ def register_cluster(
     db: Session = Depends(get_db),
     user: UserDB = Depends(require_role("operator")),
 ):
+    require_every_cluster(user)
     # Resolve explicit connection_mode instead of overloading kubeconfig_content
     raw_kc = (req.kubeconfig_content or "").strip()
     conn_mode = req.connection_mode or ("mock" if req.is_mock else ("agent-push" if raw_kc == "agent-push" else "direct"))
@@ -568,7 +573,7 @@ def delete_all_clusters(
     broadcaster.publish_nowait({
         "event": "CLUSTER_DELETED",
         "org_id": user.org_id,
-        "cluster_id": "all",
+        "cluster_id": ALL_CLUSTERS_EVENT,
         "cluster_name": "all",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })

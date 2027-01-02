@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import logging
-from typing import Any
+from typing import Any, Iterable
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.cluster_access import stored_limit
 from app.core.time_utils import format_utc_iso
 from app.db.models import ClusterDB, NewOrgInviteDB, OrgInviteDB, ScimGroupDB, ScimGroupMemberDB, ScimTokenDB, UserDB
 from app.services.audit import record_audit_event
@@ -49,7 +51,40 @@ def _role_from_group(user: UserDB) -> bool:
     return bool(user.role_from_group) and not is_operator_address(user.email)
 
 
-def _serialize_member(u: UserDB, groups: list[str] | None = None) -> dict[str, Any]:
+def known_clusters(db: Session, org_id: str) -> set[str]:
+    return {c for (c,) in db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id)}
+
+
+def limit_view(row: UserDB | OrgInviteDB, known: set[str]) -> dict[str, Any]:
+    """Which clusters a member may see, or an invite gives. A cluster that was removed since isn't named."""
+    limit = None if (row.role or "viewer").lower() == "admin" else stored_limit(row.cluster_ids_json)
+    return {"all_clusters": limit is None, "cluster_ids": [c for c in limit or [] if c in known]}
+
+
+def limit_text(cluster_ids_json: str | None) -> str:
+    """For the audit log."""
+    limit = stored_limit(cluster_ids_json)
+    return "all" if limit is None else "+".join(limit) or "none"
+
+
+def chosen_clusters(db: Session, org_id: str, role: str, all_clusters: bool, cluster_ids: Iterable[str]) -> str | None:
+    """What to store for an admin's choice, or a 400 that says what is wrong with it."""
+    wanted = list(dict.fromkeys(c.strip() for c in cluster_ids if c.strip()))
+    if all_clusters:
+        if wanted:  # never "all" for somebody who meant to choose
+            raise HTTPException(status_code=400, detail="Send all_clusters as false to limit somebody to these clusters.")
+        return None
+    if role == "admin":
+        raise HTTPException(status_code=400, detail="An admin always sees every cluster. Choose the role viewer or operator to limit somebody to clusters.")
+    if not wanted:
+        raise HTTPException(status_code=400, detail="Choose at least one cluster, or let them see all clusters.")
+    known = known_clusters(db, org_id)
+    if unknown := [c for c in wanted if c not in known]:
+        raise HTTPException(status_code=400, detail=f"Unknown cluster(s): {', '.join(unknown[:5])}.")
+    return json.dumps(wanted)
+
+
+def _serialize_member(u: UserDB, known: set[str], groups: list[str] | None = None) -> dict[str, Any]:
     created_str = format_utc_iso(u.created_at) if u.created_at and not isinstance(u.created_at, str) else u.created_at
     return {
         "id": u.id,
@@ -59,6 +94,7 @@ def _serialize_member(u: UserDB, groups: list[str] | None = None) -> dict[str, A
         "role": (u.role or "viewer").lower(),
         "role_from_group": _role_from_group(u),
         "role_groups": (groups or []) if _role_from_group(u) else [],
+        **limit_view(u, known),
         "is_active": True if u.is_active is None else bool(u.is_active),
         "mfa_enabled": bool(getattr(u, "mfa_enabled", False)),
         "created_at": created_str,
@@ -137,11 +173,11 @@ def list_org_members_service(db: Session, *, actor: UserDB) -> dict[str, Any]:
         .order_by(UserDB.created_at.asc(), UserDB.email.asc())
         .all()
     )
-    groups = _groups_giving_roles(db, org_id)
+    groups, known = _groups_giving_roles(db, org_id), known_clusters(db, org_id)
     return {
         "org_id": org_id,
         "total": len(rows),
-        "members": [_serialize_member(u, groups.get(u.id)) for u in rows],
+        "members": [_serialize_member(u, known, groups.get(u.id)) for u in rows],
     }
 
 
@@ -152,6 +188,8 @@ def update_org_member_service(
     member_id: str,
     role: str | None = None,
     is_active: bool | None = None,
+    all_clusters: bool | None = None,
+    cluster_ids: Iterable[str] = (),
     client_ip: str | None = None,
 ) -> dict[str, Any]:
     org_id = _require_org_admin(actor)
@@ -174,6 +212,10 @@ def update_org_member_service(
                 )
             member.role_from_group = False
 
+    prev_limit = new_limit = member.cluster_ids_json
+    if all_clusters is not None or cluster_ids:
+        new_limit = chosen_clusters(db, org_id, new_role, all_clusters is not False, cluster_ids)
+
     new_active = True if member.is_active is None else bool(member.is_active)
     if is_active is not None:
         new_active = bool(is_active)
@@ -187,6 +229,7 @@ def update_org_member_service(
         require_room_for_user(db, org_id)
     member.role = new_role
     member.is_active = new_active
+    member.cluster_ids_json = new_limit
     invites = "" if new_role == "admin" and new_active else revoke_open_invites_of(db, member)
     db.commit()
     db.refresh(member)
@@ -200,9 +243,11 @@ def update_org_member_service(
         target=member.email,
         result="SUCCESS",
         ip_address=client_ip,
-        details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}{invites}",
+        details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}"
+        + (f", clusters:{limit_text(prev_limit)}->{limit_text(new_limit)}" if new_limit != prev_limit else "")
+        + invites,
     )
-    return _serialize_member(member, _groups_giving_roles(db, org_id, member.id).get(member.id))
+    return _serialize_member(member, known_clusters(db, org_id), _groups_giving_roles(db, org_id, member.id).get(member.id))
 
 
 def remove_org_member_service(

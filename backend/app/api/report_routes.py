@@ -13,6 +13,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from app.api.cluster_routes import stored_overview
+from app.core.cluster_access import allowed_clusters
 from app.core.rbac import get_scoped_cluster, require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import (
@@ -258,6 +259,13 @@ async def query_cluster_pod_observability_context(
     from app.services.observability_context_service import fetch_pod_observability_context
 
     cluster = get_scoped_cluster(db, cluster_id, user)
+    if allowed_clusters(user) is not None:
+        # One Prometheus and one Loki hold the logs and metrics of every cluster, and are asked by namespace and pod name
+        # only: the answer could be another cluster's.
+        raise HTTPException(
+            status_code=403,
+            detail="Logs and metrics from Prometheus and Loki aren't shown to somebody limited to chosen clusters: they could come from another cluster.",
+        )
     ctx = await fetch_pod_observability_context(
         org_id=cluster.org_id,
         namespace=namespace,
@@ -463,6 +471,7 @@ def generate_executive_fleet_summary_report(
     now = datetime.now(timezone.utc)
     window_start = now - timedelta(days=REPORT_WINDOW_DAYS)
     clusters = scoped_query(db, ClusterDB, user).all()
+    covers_all = allowed_clusters(user) is None
     total_clusters = len(clusters)
     cluster_ids = [c.id for c in clusters]
 
@@ -569,6 +578,7 @@ def generate_executive_fleet_summary_report(
         "window_days": REPORT_WINDOW_DAYS,
         "window_start": window_start.isoformat(),
         "methodology": REPORT_METHODOLOGY,
+        "covers_all_clusters": covers_all,
         "executive_summary": {
             "fleet_health_score_pct": _mean([r["health_score"] for r in clusters_breakdown if r["health_score"] is not None], 1),
             "incident_free_pct": _mean([r["incident_free_pct"] for r in clusters_breakdown if r["incident_free_pct"] is not None], 2),
@@ -628,7 +638,7 @@ def generate_executive_fleet_summary_report(
 **Report ID**: `{report_data["report_id"]}`
 **Generated At**: `{report_data["generated_at"]}`
 **Period**: last {REPORT_WINDOW_DAYS} days
-**Fleet Scope**: {total_clusters} monitored Kubernetes clusters
+**Fleet Scope**: {total_clusters} monitored Kubernetes clusters{"" if covers_all else " (only those an admin chose for the person who made this report, not the whole organization)"}
 
 ---
 

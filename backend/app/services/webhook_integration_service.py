@@ -596,6 +596,7 @@ def ingest_alertmanager_webhook_service(
     """Ingests Prometheus Alertmanager v4 webhook alerts into ZELQORA incidents & timeline."""
     created_ids: list[str] = []
     resolved_ids: list[str] = []
+    cluster_ids: set[str] = set()
     now_iso = datetime.now(timezone.utc).isoformat()
 
     # One webhook can carry alerts for several clusters: their locks are taken up front in one order, so two webhooks
@@ -606,6 +607,7 @@ def ingest_alertmanager_webhook_service(
         labels = alert.labels or {}
         annotations = alert.annotations or {}
         c_id = _alert_cluster_id(payload, labels)
+        cluster_ids.add(c_id)
         pod_name = labels.get("pod") or labels.get("pod_name") or labels.get("alertname") or "alertmanager-target"
         namespace = labels.get("namespace") or "default"
         issue_type = labels.get("alertname") or "PrometheusAlert"
@@ -638,6 +640,7 @@ def ingest_alertmanager_webhook_service(
         {
             "event": "ALERTMANAGER_WEBHOOK_INGESTED",
             "org_id": user.org_id,
+            "cluster_ids": sorted(cluster_ids),
             "created_incidents": created_ids,
             "resolved_incidents": resolved_ids,
             "timestamp": now_iso,
@@ -701,6 +704,7 @@ def ingest_pagerduty_webhook_service(
         {
             "event": "PAGERDUTY_WEBHOOK_INGESTED",
             "org_id": user.org_id,
+            "cluster_id": c_id,
             "created_incidents": created_ids,
             "resolved_incidents": resolved_ids,
             "acknowledged_incidents": ack_ids,
@@ -767,6 +771,7 @@ def ingest_opsgenie_webhook_service(
         {
             "event": "OPSGENIE_WEBHOOK_INGESTED",
             "org_id": user.org_id,
+            "cluster_id": c_id,
             "created_incidents": created_ids,
             "resolved_incidents": resolved_ids,
             "acknowledged_incidents": ack_ids,

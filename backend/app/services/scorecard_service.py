@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_, true
 from sqlalchemy.orm import Session
 
-from app.core.rbac import scoped_query
+from app.core.rbac import get_scoped_cluster, scoped_query
 from app.db.models import (
     ClusterDB,
     IncidentDB,
@@ -187,11 +187,8 @@ def compute_mttr_breakdown(incidents: list[IncidentDB]) -> dict[str, Any]:
 
 def build_cluster_scorecard(db: Session, cluster_id: str, user: UserDB) -> dict[str, Any]:
     """Builds the measured incident and MTTR scorecard for a single cluster (last 30 days, or since it was added)."""
-    caller_org = user.org_id
-    cluster = db.query(ClusterDB).filter(ClusterDB.id == cluster_id).first()
     # A missing cluster is a 404 too: building a scorecard for it would report a perfect record for nothing.
-    if cluster is None or cluster.org_id != caller_org:
-        raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' not found.")
+    cluster = get_scoped_cluster(db, cluster_id, user)
 
     now = datetime.now(timezone.utc)
     window_days = 30
@@ -234,10 +231,7 @@ def ingest_k8s_event_webhook_service(
 ) -> dict[str, Any]:
     """Persists a Kubernetes Warning/Error event webhook into IncidentDB and broadcasts SSE."""
     incident_id = f"inc-webhook-{uuid.uuid4().hex[:10]}"
-    caller_org = user.org_id
-    cluster_row = db.query(ClusterDB).filter(ClusterDB.id == payload.cluster_id).first()
-    if cluster_row is not None and cluster_row.org_id != caller_org:
-        raise HTTPException(status_code=404, detail="Cluster not found in your organization")
+    cluster_row = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == payload.cluster_id).first()
     if cluster_row is None:
         raise HTTPException(status_code=404, detail="Cluster not found in your organization")
     event_org_id = cluster_row.org_id

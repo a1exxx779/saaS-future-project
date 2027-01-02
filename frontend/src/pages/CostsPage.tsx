@@ -6,6 +6,7 @@ import { useLocalTable } from '../hooks/useLocalTable';
 import type { UserResponse } from '../types/api';
 import { usd } from '../utils/money';
 import { REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
+import { LIMITED } from '../utils/roles';
 import type { SortValue } from '../utils/sortRows';
 import { formatCores, formatMemory } from '../utils/usage';
 import { count } from '../utils/words';
@@ -58,7 +59,7 @@ interface CostReport extends AppsReport {
 export interface CostsPageProps {
   clusters: FleetCluster[];
   setSelectedCluster: (cluster: FleetCluster) => void;
-  user?: Pick<UserResponse, 'role'> | null;
+  user?: Pick<UserResponse, 'role' | 'limited_to_clusters'> | null;
 }
 
 const PRICE_SOURCES: Record<string, string> = {
@@ -154,6 +155,7 @@ export default function CostsPage({ clusters, setSelectedCluster, user = null }:
           <div className="zq-panel-title">
             <h2 id="idle-costs-title" className="zq-page-title">Idle costs</h2>
             <p className="zq-section-note">An estimate of what CPU, memory and storage that nothing uses costs each month</p>
+            {user?.limited_to_clusters && <p className="zq-section-note">{LIMITED} The costs of others aren&apos;t in this estimate.</p>}
             {(isAdmin || role === 'operator') && <p id="refresh-prices-does" className="zq-section-note">“Refresh prices” looks up the current cloud prices for this estimate. It changes nothing in your clusters.</p>}
           </div>
           <div className="zq-row-wrap">

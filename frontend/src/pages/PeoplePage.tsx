@@ -6,6 +6,7 @@ import type { Member } from '../components/MembersCard';
 import NotForYou from '../components/NotForYou';
 import RefreshButton from '../components/RefreshButton';
 import { useAnswer } from '../hooks/useAnswer';
+import type { FleetCluster } from '../hooks/useClusters';
 import type { TriggerToast } from '../hooks/useToast';
 import { hasRole } from '../utils/roles';
 import '../styles/forms.css';
@@ -13,11 +14,14 @@ import '../styles/settings.css';
 
 export interface PeoplePageProps {
   user?: { id?: string; role?: string } | null;
+  clusters?: FleetCluster[];
   triggerToast?: TriggerToast;
 }
 
+const NO_CLUSTERS: FleetCluster[] = [];
+
 /** Who belongs to the organization, and who is invited. Admins only: the server refuses everybody else. */
-export default function PeoplePage({ user = null, triggerToast }: PeoplePageProps) {
+export default function PeoplePage({ user = null, clusters = NO_CLUSTERS, triggerToast }: PeoplePageProps) {
   const isAdmin = hasRole(user, 'admin');
   const members = useAnswer<{ members?: Member[] }>(isAdmin ? '/api/v1/org/members' : null);
   const invites = useAnswer<{ invites?: Invite[] }>(isAdmin ? '/api/v1/org/invites' : null);
@@ -36,8 +40,8 @@ export default function PeoplePage({ user = null, triggerToast }: PeoplePageProp
   if (!isAdmin) return <NotForYou title="People" what="Who belongs to your organization, and who is invited." />;
   return (
     <div className="zq-stack-lg zq-settings">
-      <MembersCard userId={user?.id} members={members} triggerToast={triggerToast} actions={<RefreshButton answers={[members, invites]} />} />
-      <div id="invite"><InvitationsCard invites={invites} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
+      <MembersCard userId={user?.id} members={members} clusters={clusters} triggerToast={triggerToast} actions={<RefreshButton answers={[members, invites]} />} />
+      <div id="invite"><InvitationsCard invites={invites} clusters={clusters} emailRef={inviteEmail} triggerToast={triggerToast} /></div>
     </div>
   );
 }

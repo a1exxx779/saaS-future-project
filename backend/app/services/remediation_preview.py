@@ -28,6 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.action_signing import ed25519_signature_fields
+from app.core.rbac import scoped_query
 from app.core.time_utils import parse_utc_datetime
 from app.db.models import ClusterDB, RemediationActionDB, UserDB
 from app.services.agent_versions import MIN_DRY_RUN_VERSION, MIN_ROLLBACK_TO_VERSION, MIN_RUNBOOK_VERSION, version_at_least
@@ -589,8 +590,8 @@ def request_dry_run_service(
     client_ip: Optional[str] = None,
 ) -> dict[str, Any]:
     """Asks the agent for a new dry run of a fix waiting for approval in the caller's organization."""
-    act = db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).first()
-    if not act or act.org_id != user.org_id:
+    act = scoped_query(db, RemediationActionDB, user).filter(RemediationActionDB.id == action_id).first()
+    if not act:
         raise HTTPException(status_code=404, detail=f"Remediation action '{action_id}' not found.")
     if act.status != "PENDING_APPROVAL":
         raise HTTPException(status_code=409, detail="Only a fix waiting for approval can be dry-run.")

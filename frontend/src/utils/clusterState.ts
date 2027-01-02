@@ -79,7 +79,7 @@ export function whyEmpty(clusters: readonly ReportingCluster[], what: string, no
 /** How fresh the fleet's figures are, in one line. Demo clusters have no agent, so they don't count. */
 export function describeFreshness(clusters: readonly ReportingCluster[], now = Date.now()): string {
   const real = clusters.filter((c) => !c.is_mock);
-  if (real.length === 0) return clusters.length ? 'Demo data only: no real cluster is connected.' : '';
+  if (real.length === 0) return clusters.length ? 'Demo data only: none of these clusters is real.' : '';
   const reported = real
     .map((c) => ({ name: c.name, time: lastReportAt(c), overdue: isOverdue(c), ago: reportedAgo(c, now) }))
     .filter((c): c is { name: string; time: number; overdue: boolean; ago: string } => c.time !== null)

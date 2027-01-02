@@ -12,7 +12,7 @@ import '../styles/forms.css';
 import '../styles/settings.css';
 
 export interface SettingsPageProps {
-  user?: { email?: string; full_name?: string | null; role?: string; org_id?: string } | null;
+  user?: { email?: string; full_name?: string | null; role?: string; org_id?: string; limited_to_clusters?: boolean } | null;
   onSessionRenewed?: (token: string) => void;
   triggerToast?: TriggerToast;
 }
@@ -33,11 +33,12 @@ export default function SettingsPage({ user = null, onSessionRenewed, triggerToa
   const role = (user?.role || '').toLowerCase() as Role;
   return (
     <div className="zq-stack-lg zq-settings">
-      <PagePanel title="Who you are here" note={isAdmin ? undefined : 'An admin of your organization decides your role, and changes people, sign-in, AI and data sources.'}>
+      <PagePanel title="Who you are here" note={isAdmin ? undefined : 'An admin of your organization decides your role and which clusters you see, and changes people, sign-in, AI and data sources.'}>
         <dl className="zq-facts">
           <div><dt>Signed in as</dt><dd>{user?.full_name || user?.email || 'Nobody'}</dd></div>
           {user?.full_name && <div><dt>Email address</dt><dd>{user.email}</dd></div>}
           <div><dt>Role</dt><dd>{ROLE_NAMES[role] || 'None'}</dd></div>
+          <div><dt>Clusters</dt><dd>{user?.limited_to_clusters ? 'Only the ones an admin chose for you' : 'All of your organization'}</dd></div>
           <div><dt>Organization ID</dt><dd>{user?.org_id || 'org-default'}</dd></div>
           <div><dt>ZELQORA version</dt><dd>{version ? `v${version}` : 'Unknown'}</dd></div>
         </dl>

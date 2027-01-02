@@ -232,7 +232,7 @@ test.describe('The link in an alert', () => {
     await expect(page.getByRole('dialog', { name: /alerting/ })).toBeVisible();
 
     await page.goto(`${APP}/clusters?cluster=cluster-gone`);
-    await expect(page.getByText('This link is about a cluster that isn’t in your organization any more.')).toBeVisible();
+    await expect(page.getByText('This link is about a cluster that was removed or that you can’t see.')).toBeVisible();
     await expect(page).toHaveURL(`${APP}/clusters`);
 
     await page.goto(`${APP}/incidents?incident=inc-gone`);

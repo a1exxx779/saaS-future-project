@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.agent.push_agent import infer_deployment_name, parse_k8s_cpu_cores, parse_k8s_memory_mb
 from app.core.cache import response_cache
+from app.core.cluster_access import allowed_clusters
 from app.core.rbac import scoped_query
 from app.db.models import ClusterDB, UserDB
 from app.models.schemas import ClusterOverview
@@ -69,7 +70,7 @@ def _read_fleet(db: Session, user: UserDB, overview_of: Callable[..., ClusterOve
 def fleet_rows(db: Session, user: UserDB, name: str, overview_of: Callable[..., ClusterOverview]) -> list[dict[str, Any]]:
     """The organization's `issues`, `nodes` or `namespaces`, each with its cluster, in the order of the cluster list.
 
-    The reports are read at most every 5 seconds per organization, not after every push: with hundreds of agents one
+    Somebody limited to chosen clusters gets only those. The reports are read at most every 5 seconds per organization, not after every push: with hundreds of agents one
     arrives all the time. Which clusters exist, and their names, is read each time."""
     clusters = (
         scoped_query(db, ClusterDB, user)
@@ -77,6 +78,18 @@ def fleet_rows(db: Session, user: UserDB, name: str, overview_of: Callable[..., 
         .order_by(ClusterDB.created_at, ClusterDB.id)
         .all()
     )
+    if allowed_clusters(user) is not None:  # only a part: not for the cache that the whole organization shares
+        fleet = _read_fleet(db, user, overview_of)
+    else:
+        fleet = _shared_fleet(db, user, overview_of)
+    return [
+        {"cluster_id": cid, "cluster_name": cluster_name, **row}
+        for cid, cluster_name in clusters
+        for row in fleet.get(cid, {}).get(name, [])
+    ]
+
+
+def _shared_fleet(db: Session, user: UserDB, overview_of: Callable[..., ClusterOverview]) -> dict[str, Any]:
     key = f"fleet_lists_{user.org_id}"
     fleet = response_cache.get(key)
     if fleet is None:
@@ -85,11 +98,7 @@ def fleet_rows(db: Session, user: UserDB, name: str, overview_of: Callable[..., 
             if fleet is None:
                 fleet = _read_fleet(db, user, overview_of)
                 response_cache.set(key, fleet, ttl_seconds=_CACHE_SECONDS)
-    return [
-        {"cluster_id": cid, "cluster_name": cluster_name, **row}
-        for cid, cluster_name in clusters
-        for row in fleet.get(cid, {}).get(name, [])
-    ]
+    return fleet
 
 
 def _severity(row: dict[str, Any]) -> str:

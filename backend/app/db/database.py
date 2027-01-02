@@ -155,6 +155,9 @@ def init_db():
         if "role_from_group" not in user_cols:  # migration 038
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN role_from_group BOOLEAN NOT NULL DEFAULT FALSE"))
+        if "cluster_ids_json" not in user_cols:  # migration 040
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN cluster_ids_json TEXT"))
         if "session_version" not in user_cols:  # migration 028
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))
@@ -175,6 +178,9 @@ def init_db():
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE org_invites ADD COLUMN email_token_hash VARCHAR"))
                 conn.execute(text("CREATE UNIQUE INDEX ix_org_invites_email_token_hash ON org_invites (email_token_hash)"))
+        if "cluster_ids_json" not in {c["name"] for c in inspector.get_columns("org_invites")}:  # migration 040
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE org_invites ADD COLUMN cluster_ids_json TEXT"))
     for table in ("incidents", "remediation_actions"):  # migration 030
         if inspector.has_table(table):
             missing_owner = {"owner_kind", "owner_name"} - {c["name"] for c in inspector.get_columns(table)}

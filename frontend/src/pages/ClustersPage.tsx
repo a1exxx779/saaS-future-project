@@ -14,7 +14,7 @@ import { soundFx } from '../utils/audioFx';
 import { clusterRow, sortClusterRows } from '../utils/clusterRows';
 import type { ClusterRow } from '../utils/clusterRows';
 import { isOverdue, reportedAgo } from '../utils/clusterState';
-import { hasRole } from '../utils/roles';
+import { canConnectClusters, hasRole, LIMITED } from '../utils/roles';
 
 const PAGE_SIZE = 50;
 /** Every cluster that isn't healthy: one without data isn't known to be well. */
@@ -58,6 +58,8 @@ export default function ClustersPage({
 }: ClustersPageProps) {
   const now = useNow();
   const canManage = hasRole(user, 'operator');
+  const canConnect = canConnectClusters(user);
+  const limited = Boolean(user?.limited_to_clusters);
   const [{ state }, show] = useView(SHOWN, { allowed: ALLOWED });
   const [sort, setSort] = useSort(SORTS, { key: 'state', desc: false });
   const search = searchQuery.trim();
@@ -107,10 +109,11 @@ export default function ClustersPage({
     <FleetTable
       title="Clusters" name="clusters" clusters={clusters} list={{ ...page, error: loadError, reload: onRetry }} columns={columns} rowKey={(r) => r.id}
       sort={sort} onSort={setSort} states={STATES} state={state} onState={(chosen) => show({ state: chosen })} counts={loaded || clusters.length > 0 ? counts : null}
-      search={search} onClearSearch={() => setSearchQuery('')} empty={`No cluster is connected yet.${canManage ? '' : ' An operator or admin of your organization can connect one.'}`}
+      search={search} onClearSearch={() => setSearchQuery('')} who={limited ? LIMITED : undefined}
+      empty={limited ? 'None of them is connected now.' : `No cluster is connected yet.${canConnect ? '' : ' An operator or admin of your organization can connect one.'}`}
       short
     >
-      {canManage && (
+      {canConnect && (
         <button type="button" className="btn btn-primary" onClick={() => { soundFx.playClick(); setShowAddModal(); }}><Plus size={16} aria-hidden="true" />Connect a cluster</button>
       )}
     </FleetTable>

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.cluster_access import only_allowed_clusters
 from app.core.rbac import require_role, scoped_query
 from app.db.database import get_db
 from app.db.models import AlertDestinationDB, ClusterDB, UserDB
@@ -53,7 +54,7 @@ class AlertDestinationBody(BaseModel):
 
 def _own_destination(db: Session, user: UserDB, destination_id: str) -> AlertDestinationDB:
     row = scoped_query(db, AlertDestinationDB, user).filter(AlertDestinationDB.id == destination_id).first()
-    if row is None:
+    if row is None or not only_allowed_clusters([destination_view(row)], user):
         raise HTTPException(status_code=404, detail="Alert destination not found.")
     return row
 
@@ -103,7 +104,7 @@ def alert_capabilities(user: UserDB = Depends(require_role("viewer"))):
 @router.get("/alerts/destinations")
 def list_alert_destinations(db: Session = Depends(get_db), user: UserDB = Depends(require_role("viewer"))):
     rows = scoped_query(db, AlertDestinationDB, user).order_by(AlertDestinationDB.created_at.asc()).all()
-    return {"destinations": [destination_view(r) for r in rows]}
+    return {"destinations": only_allowed_clusters([destination_view(r) for r in rows], user)}
 
 
 @router.post("/alerts/destinations", status_code=201)
@@ -193,8 +194,9 @@ async def test_alert_destination(
     target = decrypt_secret(row.target_enc)
     if not target:
         raise HTTPException(status_code=409, detail="This destination's target can't be read; enter it again.")
+    clusters = scoped_query(db, ClusterDB, user)
     cluster_ids = decode_list(row.cluster_ids_json)
-    cluster = scoped_query(db, ClusterDB, user).filter(ClusterDB.id == cluster_ids[0]).first() if cluster_ids else scoped_query(db, ClusterDB, user).first()
+    cluster = (clusters.filter(ClusterDB.id.in_(cluster_ids)) if cluster_ids else clusters).first()
     alert = Alert(
         org_id=user.org_id,
         cluster_id=cluster.id if cluster else "test",

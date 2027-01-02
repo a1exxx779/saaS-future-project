@@ -353,7 +353,7 @@ describe('an open cluster and the address', () => {
   it('is dropped with its tab when a link’s cluster is gone', async () => {
     open('/clusters?cluster=c-gone&show=nodes&state=critical');
     await at('/clusters?state=critical');
-    expect(screen.getByText(/isn’t in your organization any more/)).toBeInTheDocument();
+    expect(screen.getByText(/was removed or that you can’t see/)).toBeInTheDocument();
   });
 });
 

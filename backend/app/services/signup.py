@@ -194,12 +194,13 @@ def create_account(
     """Creates the account and commits: in the invite's organization, in `org_id` with `role` (the operator's command), or
     as the admin of a new one, which the server operator's invite names. All of it happens in this transaction: if
     anything fails, neither the user nor the organization is kept."""
-    new_org_name = None
+    new_org_name = cluster_ids_json = None
     if isinstance(invite, NewOrgInviteDB):
         new_org_name = invite.org_name
         _claim_invite(db, invite)
     elif invite is not None:
         org_id, role = invite.org_id, invite.role if invite.role in ROLES else "viewer"
+        cluster_ids_json = invite.cluster_ids_json
     if org_id is not None:
         require_room_for_user(db, org_id)  # before the invite is used up, so it still works once there is room
         if invite is not None:
@@ -217,6 +218,7 @@ def create_account(
         full_name=full_name or email.split("@")[0].capitalize(),
         org_id=org_id,
         role=role,
+        cluster_ids_json=cluster_ids_json,
     )
     db.add(user)
     # Other sign-ups for the address can't be confirmed any more.
