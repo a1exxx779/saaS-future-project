@@ -95,10 +95,11 @@ describe('self-heal button follows the backend plan', () => {
     expect(handleSelfHeal).not.toHaveBeenCalled();
   });
 
-  it.each([[false, 'btn-primary'], [true, 'btn-secondary']])('has a main button for a job only until running it again failed (%s)', (already_tried, look) => {
+  it.each([[false, 'btn-primary', 'What the fix does:'], [true, 'btn-secondary', 'What to do:']])('has a main button for a job only until running it again failed (%s)', (already_tried, look, label) => {
     const held = plan({ kind: 'job_failed', action: 'rerun_job', needs_approval: true, already_tried });
     render(<ClusterIssuesTab {...tabProps} handleSelfHeal={vi.fn()} cluster={{ cluster_id: 'c1', issues: [issue(held, { pod_name: 'migrate' })] }} />);
     expect(screen.getByRole('button', { name: 'Run the job again (needs approval)' })).toHaveClass(look);
+    expect(screen.getByText(label)).toBeInTheDocument();
   });
 
   it.each([
