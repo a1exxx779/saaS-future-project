@@ -78,7 +78,7 @@ from app.services.stale_fixes import expire_stale_fixes, expired_event, reported
 from app.services.trivy_operator import TrivyOperatorSummary
 from app.services.usage import drop_estimated_usage, usage_percent
 from app.services.version_history import remember_versions
-from app.services.workload_owner import owner_of, remember_owner, same_workload
+from app.services.workload_owner import owner_of, remember_owner, same_version, same_workload
 
 router = APIRouter()
 
@@ -603,7 +603,17 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
             continue
         status = hit.get("status") or "an error"
         minutes = max(1, int((now - parse_utc_datetime(act.completed_at)).total_seconds() // 60))
-        note = f"Fixed, but the error came back: {what_fails(status).lower()} {hit.get('pod_name')} shows {status} {minutes} min after the fix."
+        # A rollback replaces the failing version. A new pod of that version means somebody released it again.
+        again = (
+            original is not None
+            and normalize_action_name(act.action_type or "") == "rollback"
+            and same_version(act.pod_name, hit.get("pod_name"), owner_of(act), owner_of(hit))
+        )
+        what = (
+            "The rollback worked, but the version with the error was released again, by a person or a tool such as Argo CD"
+            if again else "Fixed, but the error came back"
+        )
+        note = f"{what}: {what_fails(status).lower()} {hit.get('pod_name')} shows {status} {minutes} min after the fix."
         regressed_values = {
             "status": "REGRESSED",
             "verification_details": f"{act.verification_details or ''} {note}".strip(),

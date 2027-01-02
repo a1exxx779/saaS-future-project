@@ -10,6 +10,7 @@ from app.api import telemetry_routes
 from app.db.database import SessionLocal
 from app.db.models import ClusterDB, IncidentDB, IncidentEventDB, RemediationActionDB
 from app.services.remediation_policy import evaluate_and_queue_remediation
+from app.services.workload_owner import same_version
 from tests.db_cleanup import purge_clusters
 from tests.test_v4_fix_planner import POD, _ack_setup, _cleanup, _push, client
 
@@ -61,6 +62,61 @@ def test_the_error_coming_back_after_a_verified_fix_marks_it_regressed(monkeypat
     finally:
         _cleanup(db, cid)
         db.close()
+
+
+OWNER = ("Deployment", "checkout-api")
+RELEASED_AGAIN = "The rollback worked, but the version with the error was released again"
+
+
+@pytest.mark.parametrize(
+    "action, pod, owner, again",
+    [
+        ("rollback", NEW_POD, OWNER, True),  # a new pod of the version that was rolled back
+        ("rollback", "checkout-api-5d4f8c7b6-abcde", OWNER, False),  # the version it went back to fails too
+        ("rollback", NEW_POD, None, False),  # an older agent doesn't say whose pod it is: not claimed
+        ("restart", NEW_POD, OWNER, False),  # a restart keeps the version, so its pods say nothing
+    ],
+)
+def test_a_version_released_again_after_a_rollback_is_called_that(action, pod, owner, again):
+    db = SessionLocal()
+    cid, raw = _ack_setup(db, action)
+    try:
+        _completed(db, cid, seconds_ago=90)
+        act = _status(db, cid)
+        act.owner_kind, act.owner_name = OWNER
+        db.commit()
+        issue = _issue(pod)
+        if owner:
+            issue["owner_kind"], issue["owner_name"] = owner
+        assert _push(raw, cid, [issue]).status_code == 200
+        act = _status(db, cid)
+        assert act.status == "REGRESSED"  # either way the app has the error again
+        assert (RELEASED_AGAIN in act.verification_details) is again
+        assert ("Fixed, but the error came back" in act.verification_details) is not again
+        assert f"pod {pod} shows CrashLoopBackOff 1 min after the fix." in act.verification_details
+    finally:
+        _cleanup(db, cid)
+        db.close()
+
+
+LONG = "a" * 50
+
+
+@pytest.mark.parametrize(
+    "pod_a, pod_b, owner_a, owner_b, expected",
+    [
+        ("payments-78f68bd56c-495bl", "payments-78f68bd56c-jtpx2", ("Deployment", "payments"), ("Deployment", "payments"), True),
+        ("payments-78f68bd56c-495bl", "payments-78f68bd56c-495bl", ("Deployment", "payments"), ("Deployment", "payments"), False),
+        ("payments-78f68bd56c-495bl", "payments-6b9f7d5c4d-jtpx2", ("Deployment", "payments"), ("Deployment", "payments"), False),
+        ("payments-78f68bd56c-495bl", "payments-78f68bd56c-jtpx2", ("Deployment", "payments"), None, False),
+        ("payments-78f68bd56c-495bl", None, ("Deployment", "payments"), ("Deployment", "payments"), False),
+        ("logs-495bl", "logs-jtpx2", ("DaemonSet", "logs"), ("DaemonSet", "logs"), False),
+        # Kubernetes cut the version off the end of these names, so two versions look the same.
+        (f"{LONG}-78f68bd-495bl", f"{LONG}-78f68bd-jtpx2", ("Deployment", LONG), ("Deployment", LONG), False),
+    ],
+)
+def test_two_pods_are_of_one_version_only_when_their_names_prove_it(pod_a, pod_b, owner_a, owner_b, expected):
+    assert same_version(pod_a, pod_b, owner_a, owner_b) is expected
 
 
 @pytest.mark.parametrize(

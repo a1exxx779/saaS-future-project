@@ -11,6 +11,7 @@ An owner is (kind, name). Kind "" means the pod has no controller; None instead 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Iterable, Optional
 
 from app.agent.push_agent import infer_deployment_name
@@ -88,6 +89,23 @@ def same_workload(
             return owner_a[1] == owner_b[1]
         # Owners that change with each version or run (an Argo Rollout's ReplicaSets, a CronJob's Jobs): by name.
     return infer_deployment_name(pod_a) == infer_deployment_name(pod_b)
+
+
+# A Deployment's pod is named <deployment>-<version>-<5 characters>, and the same version always gets the same middle part.
+_VERSION = re.compile(r"[a-z0-9]{5,10}")
+_CUT_AT = 58  # Kubernetes cuts the part before the last dash here, so the version may be missing from a longer name
+
+
+def same_version(pod_a: Optional[str], pod_b: Optional[str], owner_a: Optional[Owner], owner_b: Optional[Owner]) -> bool:
+    """Whether two different pods certainly run the same version of one Deployment. False also when that can't be told:
+    an owner nobody reported, another kind of workload, or a name too long to contain the version."""
+    if not pod_a or not pod_b or pod_a == pod_b or owner_a is None or owner_a != owner_b or owner_a[0] != "Deployment":
+        return False
+    version = pod_a.rpartition("-")[0]
+    start = f"{owner_a[1]}-"
+    if version != pod_b.rpartition("-")[0] or len(version) >= _CUT_AT or not version.startswith(start):
+        return False
+    return _VERSION.fullmatch(version[len(start):]) is not None
 
 
 def workload_of(pod_name: str, owner: Optional[Owner] = None) -> Optional[Owner]:

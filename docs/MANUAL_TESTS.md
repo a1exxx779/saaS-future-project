@@ -383,13 +383,15 @@ kubectl -n shop patch deployment payments -p '{"spec":{"template":{"spec":{"cont
 
 **You should see:** an incident that names the secret `payments-db`, and two ways out: roll back, or create the secret.
 
-Create it by hand this time:
+**Don't approve the rollback this time.** Leave it waiting, and create the secret by hand:
 
 ```bash
 kubectl -n shop create secret generic payments-db --from-literal=password=test
 ```
 
-The pod starts by itself, and the incident is resolved without a fix.
+The pod starts by itself, the incident is resolved without a fix, and the rollback no longer waits for approval.
+
+**If you approved the rollback:** that is fine too, the app runs its first version again. If you then run the `patch` command once more within 15 minutes, before the secret exists, the fix says that the version with the error was released again.
 
 **Clean up:** `kubectl -n shop delete deployment/payments secret/payments-db`
 
