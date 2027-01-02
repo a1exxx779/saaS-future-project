@@ -71,6 +71,7 @@ def test_a_request_that_no_node_can_meet_comes_with_its_figures():
     ("OOMKilled", None, 512.0, "MemoryLimit: 512Mi"),
     ("CrashLoopBackOff", "Error (exit code 137)", 512.0, "MemoryLimit: 512Mi"),
     ("OOMKilled", None, 0, "MemoryLimit: none, so it didn't exceed a limit of its own"),
+    ("CrashLoopBackOff", "Error (exit code 137)", 0, None),  # no word about memory, so none about its node either
     ("OOMKilled", None, None, None),
     ("OOMKilled", None, "lots", None),
     ("CrashLoopBackOff", "Error (exit code 1)", 512.0, None),
@@ -78,6 +79,31 @@ def test_a_request_that_no_node_can_meet_comes_with_its_figures():
 def test_the_memory_limit_is_told_where_it_matters(status, reason, limit, says):
     prompt = build_user_prompt("web-1", "shop", status, last_reason=reason, reported={"memory_limit_mb": limit})
     assert says in prompt if says else "MemoryLimit" not in prompt
+
+
+PROBE = ["Liveness probe failed: HTTP probe failed with statuscode: 500"]
+
+
+@pytest.mark.parametrize("status, reason, events, unsure", [
+    ("CrashLoopBackOff", "Error (exit code 137)", [], True),
+    ("OOMKilled", "Error (exit code 137)", PROBE, True),  # agents before 1.25.0 called every 137 that
+    ("CrashLoopBackOff", "Error (exit code 137)", ["Memory cgroup out of memory: OOMKilled process 41"], False),
+    ("OOMKilled", "OOMKilled (exit code 137)", [], False),
+    ("CrashLoopBackOff", "Error (exit code 1)", PROBE, False),  # it wasn't killed
+])
+def test_a_killed_container_isnt_called_out_of_memory_without_a_sign_of_it(status, reason, events, unsure):
+    prompt = build_user_prompt("web-1", "shop", status, last_reason=reason, recent_events=events)
+    assert ("Killed: Kubernetes doesn't say that it ran out of memory." in prompt) is unsure
+
+
+def test_a_startup_step_that_still_runs_is_explained():
+    prompt = build_user_prompt("web-1", "shop", "InitNotFinished", container_name="wait-for-db")
+    assert "Status: InitNotFinished (a step that has to end before the app starts (an init container) still runs" in prompt
+
+
+@pytest.mark.parametrize("prompt", [SYSTEM_PROMPT, INVESTIGATION_PROMPT])
+def test_both_instructions_tell_killed_from_out_of_memory(prompt):
+    assert "'scale_memory' (OOMKilled: it ran out of memory; exit code 137 alone only says that it was killed)" in prompt
 
 
 @pytest.mark.parametrize("prompt", [SYSTEM_PROMPT, INVESTIGATION_PROMPT])

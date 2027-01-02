@@ -66,37 +66,6 @@ def _sync_ai_config_from_db() -> None:
     _LAST_SYNCED_AI_JSON = sync_persisted_setting("ai_config", _DEFAULT_AI_CONFIG, _AI_CONFIG, _LAST_SYNCED_AI_JSON)
 
 
-def infer_action_type_from_issue(
-    status: str = "",
-    last_reason: Optional[str] = None,
-    message: Optional[str] = None,
-    kubectl_fix_cmd: Optional[str] = None,
-) -> str:
-    """Deterministically maps a Kubernetes failure signature or kubectl fix command to an agent action_type."""
-    cmd_lower = (kubectl_fix_cmd or "").lower()
-    if "set resources" in cmd_lower or "limits=memory" in cmd_lower:
-        return "scale_memory"
-    if "rollout undo" in cmd_lower:
-        return "rollback"
-    if "finalizers" in cmd_lower:
-        return "clear_finalizers"
-    if "coredns" in cmd_lower:
-        return "coredns_reload"
-    if "delete pod" in cmd_lower:
-        return "delete"
-
-    st = (status or "").strip()
-    lr = str(last_reason or "")
-    msg = str(message or "")
-    if st in ["OOMKilled"] or "137" in lr or "OOM" in msg:
-        return "scale_memory"
-    if st in ["ImagePullBackOff", "ErrImagePull", "InvalidImageName"]:
-        return "rollback"
-    if st in ["Terminating"] or "finalizer" in msg.lower():
-        return "clear_finalizers"
-    return "restart"
-
-
 def _resolve_ai_config(org_id: Optional[str] = None) -> Dict[str, Any]:
     """Resolves the effective AI config for an organization without leaking keys across tenants."""
     clean_org = (org_id or "").strip()
