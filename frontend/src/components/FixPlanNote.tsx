@@ -28,7 +28,7 @@ export interface FixPlanNoteProps {
 export default function FixPlanNote({ plan, proposal = null, fixId }: FixPlanNoteProps) {
   if (!plan) return null;
   const runbook = proposalText(proposal);
-  const fixLabel = plan.automatic ? 'What the fix does:' : plan.measuring ? 'No fix yet:' : 'No safe automatic fix:';
+  const fixLabel = plan.already_tried ? 'What to do:' : plan.automatic ? 'What the fix does:' : plan.measuring ? 'No fix yet:' : 'No safe automatic fix:';
   return (
     <div className={`zq-fixplan ${plan.automatic ? '' : 'zq-fixplan--manual'}`} role="note" aria-label="Self-heal plan">
       <div className="zq-fixplan__row">
