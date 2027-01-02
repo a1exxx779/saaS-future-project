@@ -120,7 +120,7 @@ def scan(monkeypatch):
 
     def _scan(*pods, jobs=(), cron=(), claims=(), nodes=(node(),), stats=None, classes=(), after=0):
         clock["now"] += after
-        lists = {"pods": pods, "nodes": nodes, "jobs": jobs, "cronjobs": cron, "storageclasses": classes}
+        lists = {"pods": pods, "nodes": nodes, "jobs": jobs, "cronjobs": cron, "storageclasses": classes, "services": ()}
 
         def _list(args):
             found = lists[args[1]]
@@ -687,6 +687,7 @@ def test_from_the_report_to_the_incident_and_back(scan):
     ("JobFailed", "Job", "kubectl describe job nightly -n shop"),
     ("CronJobFailed", "Scheduled job", "kubectl get cronjobs -n shop"),
     ("VolumeAlmostFull", "Volume", "kubectl describe pvc nightly -n shop"),
+    ("ServiceWithoutPods", "Service", "kubectl describe service nightly -n shop"),
 ])
 def test_an_alert_names_what_fails(monkeypatch, status, kind, command):
     incident = IncidentDB(cluster_id="c", org_id="o", cluster_name="prod", pod_name="nightly", namespace=NS, issue_type=status, severity="WARNING", message="It failed.")
@@ -696,7 +697,7 @@ def test_an_alert_names_what_fails(monkeypatch, status, kind, command):
     sent = []
     monkeypatch.setattr(alerting, "send_email", lambda to, subject, text: sent.append(text) or (True, None))
     alerting._send_email("a@example.com", alert, False)
-    assert f"\n{kind}:" in sent[0] and "Pod" not in sent[0]
+    assert f"\n{kind}:" in sent[0] and "Pod" not in sent[0].replace(status, "")
 
     class Channel:
         async def __aenter__(self): return self

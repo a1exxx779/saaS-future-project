@@ -21,14 +21,13 @@ from app.db.models import (
     utc_now_str,
 )
 from app.services.ai_copilot import diagnose_pod_issue
-from app.services.ai_diagnosis import NOT_FOR_THE_MODEL
 from app.services.ai_gateway import (
     call_custom_ai_copilot,
     get_ai_config,
     is_custom_ai_ready,
 )
 from app.services.ai_learning import enrich_deterministic_diagnosis_with_memory
-from app.services.analysis_worker import apply_diagnosis_to_issue
+from app.services.analysis_worker import NOT_ASKED, apply_diagnosis_to_issue
 from app.services.audit import record_audit_event
 from app.services.fix_names import fix_name
 from app.services.fix_planner import plan_fix
@@ -593,7 +592,7 @@ async def run_autonomous_ai_cluster_scan_service(
             )
 
         diag = None
-        if p_status not in NOT_FOR_THE_MODEL and is_custom_ai_ready(org_id=user.org_id):
+        if p_status not in NOT_ASKED and is_custom_ai_ready(org_id=user.org_id):
             try:
                 diag = await call_custom_ai_copilot(
                     pod_name=p_name,

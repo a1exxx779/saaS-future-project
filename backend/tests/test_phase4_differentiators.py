@@ -77,6 +77,7 @@ def test_agent_extracts_pss_and_best_practice_findings():
             {"items": [pod]},
             {"items": []},  # jobs
             {"items": []},  # cronjobs
+            {"items": []},  # services
         ]
         telemetry = collect_cluster_telemetry("prod-eks")
 

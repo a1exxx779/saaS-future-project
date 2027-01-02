@@ -215,6 +215,8 @@ def test_c3_helm_rbac_grants_logs_pvcs_replicasets_and_pod_patch():
     assert '"pods/log"' in rbac
     assert '"persistentvolumeclaims"' in rbac
     assert '"replicasets"' in rbac
+    assert 'resources: ["services"]\n    verbs: ["get", "list"]' in rbac.replace("\r\n", "\n")  # read only, in every profile
+    assert '"secrets"' not in rbac
     # The write verbs live in one helper, used by the cluster-wide and the namespaced remediation profiles
     assert 'include "zelqora-agent.remediationRules"' in rbac.split('"remediation" }}', 1)[1].split("{{- end }}", 1)[0]
     helpers = (ROOT / "charts" / "zelqora-agent" / "templates" / "_helpers.tpl").read_text(encoding="utf-8")

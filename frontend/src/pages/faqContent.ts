@@ -83,7 +83,7 @@ export const FAQ_DATA: FaqEntry[] = [
     ],
     bulletPoints: [
       '**After that:** a report about every 30 seconds with Helm, every 15 as a script. The cluster’s window shows how often yours really arrive, once there were enough of them.',
-      '**Problems:** a crash counts with the next report. A pod that can’t start counts after 2 minutes, or after 15 when Kubernetes gives no reason, as for a large image. A new pod that isn’t ready counts after 5 minutes, later when its own startup check allows more. One that was ready before counts after 2. An init container that hasn’t finished counts after 15.',
+      '**Problems:** a crash counts with the next report. A pod that can’t start counts after 2 minutes, or after 15 when Kubernetes gives no reason, as for a large image. A new pod that isn’t ready counts after 5 minutes, later when its own startup check allows more. One that was ready before counts after 2. An init container that hasn’t finished counts after 15. A Service that leads to no ready pod counts after 5.',
       '**The agent’s version:** on the **Clusters** page, press **Show all details** to see it, and which clusters need an update. Open the cluster to see how.',
     ],
   },
@@ -158,7 +158,7 @@ export const FAQ_DATA: FaqEntry[] = [
     category: 'getting-started',
     question: 'What do the cluster colors mean?',
     tags: ['status', 'colors', 'health', 'warning', 'critical', 'healthy', 'offline', 'green', 'amber', 'red', 'grey'],
-    answer: 'A cluster has the color of its worst problem in the agent’s latest report, on every page. How long ago that report came counts too. A failure is a failing pod, a failed job or a volume that is almost full:',
+    answer: 'A cluster has the color of its worst problem in the agent’s latest report, on every page. How long ago that report came counts too. A failure is a failing pod, a failed job, a volume that is almost full or a Service that leads to no ready pod:',
     bulletPoints: [
       '**Healthy (green):** nothing is failing.',
       '**Warning (amber):** 1 to 3 failures of another kind, or no report for more than 45 seconds.',
@@ -211,7 +211,7 @@ export const FAQ_DATA: FaqEntry[] = [
     answer:
       '**The Helm chart gives the agent no permission to read Kubernetes Secrets.** It can’t open volumes or databases either. This is what it works with:',
     bulletPoints: [
-      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, jobs, namespaces and storage claims, how full volumes are, plus the results of the security checks.',
+      '**Sent:** the names, status, images and resource numbers of nodes, pods, workloads, jobs, namespaces and storage claims, how full volumes are, the labels and ports of Services that lead to no ready pod, plus the results of the security checks.',
       '**Sent only for failing pods and failed jobs:** their latest events and up to 35 lines of the failing container’s log. Passwords, tokens and keys in common forms are masked in the log, the error messages and the events before they leave the cluster: `password=…`, JSON fields, database addresses, cloud keys and private keys. The server masks them again before it stores them.',
       '**Never sent:** the contents of ConfigMaps. The agent makes a SHA-256 fingerprint of them in the cluster and sends only that, to notice changes.',
     ],
@@ -351,6 +351,7 @@ export const FAQ_DATA: FaqEntry[] = [
       '**Asks for more than any node has:** the app waits forever (Pending). If its working copies were measured, ZELQORA proposes the request that is enough for what they really used, and always asks first. Without a measurement (it needs metrics-server) it explains the problem and proposes no number.',
       '**No automatic fix:** waiting for a node for another reason (Pending), a volume that can’t be attached, an init container that never finishes, a lost node, a missing secret or failing health check that no new version caused, and pods that don’t belong to a Deployment, StatefulSet or DaemonSet. A restart can’t fix these, so ZELQORA shows the cause and a command to start from.',
       '**Failed jobs and full volumes:** ZELQORA reports a job that Kubernetes gave up on or that failed three times, a CronJob whose last run failed, and a volume from 90% full. It shows the cause, the log and what to do. It can run the job again, as a new job, or make the volume bigger by half when its storage allows that. Both always wait for approval, also when you start them: some jobs must not run twice, and a volume can’t be made smaller again. After somebody rejects one, or when it didn’t help, ZELQORA doesn’t propose it again for the same incident. Where it can’t tell how full a volume is, the cluster’s window says why.',
+      '**A Service that leads to no ready pod:** its callers get no answer, and Kubernetes doesn’t call that an error. ZELQORA says why: no pod has the labels it looks for, its pods weren’t created or aren’t ready, or they have no port of the name it uses. It proposes no fix, because only you know which side is wrong. An app scaled to zero is no problem. When the app itself crashes, its own incident names the Service. Whether anything listens on a port given as a number, Kubernetes doesn’t say, and neither can ZELQORA.',
     ],
   },
   {

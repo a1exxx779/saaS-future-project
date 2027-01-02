@@ -23,6 +23,10 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments", "replicasets", "statefulsets", "daemonsets", "controllerrevisions"]
     verbs: ["get", "list", "watch"]
+  # Services that lead to no ready pod: which labels and ports each one looks for
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list"]
   # Failed jobs, and the last successful run of each CronJob
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]

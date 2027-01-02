@@ -501,13 +501,14 @@ def test_the_built_in_copilot_answers_about_the_incident_it_is_asked_about(ws, q
     ("backup", "CronJobFailed", {"job": {"name": "backup-29"}}, ["kubectl describe cronjob backup -n shop", "kubectl logs job/backup-29 -n shop"]),
     ("migrate", "JobFailed", {}, ["kubectl describe job migrate -n shop", "kubectl logs job/migrate -n shop"]),
     ("data-db-0", "VolumeAlmostFull", {}, ["kubectl describe pvc data-db-0 -n shop"]),
+    ("checkout", "ServiceWithoutPods", {}, ["kubectl describe service checkout -n shop"]),
 ])
 def test_the_built_in_copilot_knows_what_isnt_a_pod(ws, name, status, more, commands):
     inc = ws.incident(pod=name, issue_type=status)
     _report(ws, {"pod_name": name, "namespace": "shop", "status": status, "message": "It failed.", "restart_count": 0, **more})
     answer = _ask(inc, "How do I check it myself?").json()["content"]
     assert [line for line in answer.splitlines() if line.startswith("kubectl")] == commands
-    assert "pod" not in answer
+    assert "pod" not in answer.replace("addresses of its ready pods", "")
     _report(ws)
     assert "no longer lists this problem" in _ask(inc, "Why is it failing?").json()["content"]
 

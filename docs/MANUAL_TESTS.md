@@ -45,6 +45,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [F13](#f13-problems-without-an-automatic-fix) Problems without an automatic fix | real cluster | not yet |
 | [F14](#f14-an-app-that-was-killed-but-not-for-its-memory) An app that was killed, but not for its memory | real cluster | not yet |
 | [F15](#f15-a-startup-step-that-never-finishes) A startup step that never finishes | real cluster | not yet |
+| [F16](#f16-a-service-that-leads-to-no-pod) A Service that leads to no pod | real cluster | not yet |
 | **Decisions and rules** | | |
 | [D1](#d1-approve-after-a-dry-run) Approve after a dry run | real cluster | partly, December 2026 |
 | [D2](#d2-reject) Reject | partly | December 2026 |
@@ -140,6 +141,7 @@ Every test below works either way. "Approve the fix" means: open **Approvals**, 
 | A pod that can't start | 2 minutes, or 15 when Kubernetes gives no reason |
 | A new pod that isn't ready | 5 minutes |
 | An init container that doesn't finish | 15 minutes |
+| A Service that leads to no ready pod | 5 minutes |
 | A crash incident closes by itself | after the pod ran 5 minutes without a crash |
 | ZELQORA watches an app after a fix | 15 minutes |
 | A fix nobody decides on expires | after 24 hours |
@@ -710,6 +712,46 @@ EOF
 To wait only one minute, stop the agent, run `export INIT_AFTER_SECONDS=60` in its terminal, and start it again there.
 
 **Clean up:** `kubectl -n shop delete deployment waits`. The incident closes by itself.
+
+### F16. A Service that leads to no pod
+
+Needs agent 1.26.0 or newer ([C5](#c5-update-the-agent)). The app runs fine, but two Services don't reach it: one looks for the wrong label, the other for a port name the app doesn't have.
+
+**Do**
+
+```bash
+kubectl -n shop create deployment checkout --image=nginx:alpine --port=80
+kubectl -n shop create service clusterip checkout --tcp=80:80
+kubectl -n shop set selector service/checkout app=chekout
+kubectl -n shop expose deployment checkout --name=checkout-web --port=80 --target-port=web
+kubectl -n shop expose deployment checkout --name=checkout-good --port=80
+```
+
+**You should see**
+
+- Nothing for 5 minutes, so an update or a new app doesn't count.
+- Then an incident for the Service `checkout`: no pod has the label `app=chekout`, and the pods of Deployment `checkout` have `app=checkout`.
+- An incident for the Service `checkout-web`: its pods have no port named `web`.
+- No incident for `checkout-good`, and none for the app itself.
+- No button that runs a fix. ZELQORA says what to compare.
+
+To wait only 30 seconds, stop the agent, run `export SERVICE_AFTER_SECONDS=30` in its terminal, and start it again there.
+
+**Then:** put the label right, and the first incident closes with the next report:
+
+```bash
+kubectl -n shop set selector service/checkout app=checkout
+```
+
+**Then let the app crash.** It gets one incident, which also names its Services, and they get none of their own:
+
+```bash
+kubectl -n shop patch deployment checkout --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/command","value":["sh","-c","sleep 5; exit 1"]},{"op":"add","path":"/spec/strategy","value":{"type":"Recreate"}}]'
+```
+
+**Scaled to zero is no problem:** run `kubectl -n shop scale deployment checkout --replicas=0`, and all of these incidents close.
+
+**Clean up:** `kubectl -n shop delete deployment/checkout service/checkout service/checkout-web service/checkout-good`
 
 ---
 
@@ -1429,6 +1471,9 @@ Cluster (for example minikube in Codespaces):
 - [ ] F11 A volume that is almost full
 - [ ] F12 A pod that is stuck deleting
 - [ ] F13 Problems without an automatic fix
+- [ ] F14 An app that was killed, but not for its memory
+- [ ] F15 A startup step that never finishes
+- [ ] F16 A Service that leads to no pod
 
 **Decisions and rules**
 - [ ] D1 Approve after a dry run

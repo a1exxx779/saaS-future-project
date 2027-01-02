@@ -16,16 +16,17 @@ import { describeCommand, otherKind } from '../utils/problemKind';
 const plan = (over) => ({ kind: 'job_failed', problem: 'Job migrate failed.', action: null, automatic: false, fix: 'Look in its log.', command: 'kubectl logs job/migrate -n shop', needs_approval: false, may_not_help: false, ...over });
 const JOB = { pod_name: 'migrate', namespace: 'shop', status: 'JobFailed', restart_count: 0, last_reason: 'Error (exit code 1)', log_tail: 'no such table', fix_plan: plan() };
 const VOLUME = { pod_name: 'data-db-0', namespace: 'shop', status: 'VolumeAlmostFull', restart_count: 0, last_reason: '93% full', fix_plan: plan({ kind: 'volume_full', command: 'kubectl patch pvc data-db-0' }) };
+const SERVICE = { pod_name: 'checkout', namespace: 'shop', status: 'ServiceWithoutPods', restart_count: 0, last_reason: 'no pod has its labels', service: { reason: 'labels' }, fix_plan: plan({ kind: 'service_without_pods', command: 'kubectl describe service checkout -n shop' }) };
 const POD = { pod_name: 'web-1', namespace: 'shop', status: 'OOMKilled', restart_count: 4, fix_plan: plan({ action: 'scale_memory', automatic: true }) };
 
 beforeEach(() => vi.clearAllMocks());
 
 describe('what a problem is about', () => {
   it('names the kind, and describes that kind', () => {
-    expect(['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'OOMKilled', null].map(otherKind)).toEqual(['Job', 'Scheduled job', 'Volume', '', '']);
-    expect([JOB, { ...JOB, status: 'CronJobFailed' }, VOLUME, { pod_name: 'web-1' }].map(describeCommand)).toEqual([
+    expect(['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods', 'OOMKilled', null].map(otherKind)).toEqual(['Job', 'Scheduled job', 'Volume', 'Service', '', '']);
+    expect([JOB, { ...JOB, status: 'CronJobFailed' }, VOLUME, SERVICE, { pod_name: 'web-1' }].map(describeCommand)).toEqual([
       'kubectl describe job migrate -n shop', 'kubectl describe cronjob migrate -n shop', 'kubectl describe pvc data-db-0 -n shop',
-      'kubectl describe pod web-1 -n default',
+      'kubectl describe service checkout -n shop', 'kubectl describe pod web-1 -n default',
     ]);
   });
 });
@@ -37,18 +38,20 @@ describe('the window of a cluster', () => {
   const card = (name) => within(screen.getByRole('heading', { name }).closest('li'));
 
   it('says what each is, and asks no pod metrics for what has none', () => {
-    show({ issues: [JOB, VOLUME, POD] });
-    expect(screen.getByRole('button', { name: 'Failing (3)' })).toBeInTheDocument();
+    show({ issues: [JOB, VOLUME, SERVICE, POD] });
+    expect(screen.getByRole('button', { name: 'Failing (4)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All pods (1)' })).toBeInTheDocument();
     expect(card('migrate').getByText('Job, in shop')).toBeInTheDocument();
     expect(card('data-db-0').getByText('Volume, in shop')).toBeInTheDocument();
+    expect(card('checkout').getByText('Service, in shop')).toBeInTheDocument();
+    expect(card('checkout').queryByRole('button', { name: /Restart|Roll back/ })).toBeNull();
     expect(card('web-1').getByText('in shop, 4 restarts')).toBeInTheDocument();
     expect(card('migrate').getByText('no such table')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Metrics and logs/ })).toHaveLength(1);
   });
 
   it('lists only pods as pods', () => {
-    show({ issues: [JOB, VOLUME, POD] }, 'all');
+    show({ issues: [JOB, VOLUME, SERVICE, POD] }, 'all');
     expect(within(screen.getByRole('table', { name: 'Pods' })).getAllByRole('row').slice(1).map((r) => r.cells[0].textContent)).toEqual(['web-1']);
   });
 
@@ -82,16 +85,16 @@ it('the list of what fails names jobs and volumes, without a node or restarts', 
 
 it('the 3D view draws only pods, and its list has the rest', () => {
   const contents = clusterContents({
-    overall_status: 'Warning', last_checked_at: '2026-12-28 12:00:00 UTC', nodes: [], issues: [JOB, VOLUME, POD],
+    overall_status: 'Warning', last_checked_at: '2026-12-28 12:00:00 UTC', nodes: [], issues: [JOB, VOLUME, SERVICE, POD],
     namespaces: [{ namespace: 'shop', pod_count: 2 }], deployments: [],
   });
   expect(contents.failing.map((p) => p.name)).toEqual(['web-1']);
   expect(contents.namespaces).toMatchObject([{ name: 'shop', pods: 2, failing: 1 }]);
   const { rerender } = render(<ContentsList contents={contents} />);
-  const others = within(screen.getByRole('heading', { name: 'Failed jobs and full volumes (2)' }).closest('section'));
-  expect(others.getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['migrateJobJobFailedshop', 'data-db-0VolumeVolumeAlmostFullshop']);
+  const others = within(screen.getByRole('heading', { name: 'Jobs, volumes and Services with a problem (3)' }).closest('section'));
+  expect(others.getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual(['migrateJobJobFailedshop', 'data-db-0VolumeVolumeAlmostFullshop', 'checkoutServiceServiceWithoutPodsshop']);
   rerender(<ContentsList contents={{ ...contents, others: [] }} />);
-  expect(screen.queryByText(/Failed jobs/)).toBeNull();
+  expect(screen.queryByText(/with a problem/)).toBeNull();
 });
 
 describe('its incident', () => {
@@ -101,6 +104,12 @@ describe('its incident', () => {
     pod_report: { reported_at: new Date().toISOString(), is_demo: false, out_of_date: false, issue }, postmortem_markdown: '', ...over,
   });
   const show = (inc) => render(<IncidentStory incident={inc} canAct onChanged={vi.fn()} />);
+
+  it('says why a Service leads nowhere, in words', () => {
+    show(incident(SERVICE, { issue_type: 'ServiceWithoutPods', pod_name: 'checkout', message: 'No pod has the labels it looks for: app=chekout.' }));
+    expect(screen.getByText(/Now: service leads to no ready pod, no pod has its labels\./)).toBeInTheDocument();
+    expect(screen.queryByText(/restart/)).toBeNull();
+  });
 
   it('says how full it is, not how often it restarted', () => {
     show(incident(VOLUME));

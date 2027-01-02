@@ -174,6 +174,32 @@ spec:
           image: nginx:alpine
 """
 
+# Growth item 1, part A. svc-app runs fine, and its Services look for a label and a port it doesn't have. Nothing ever
+# confirms the pod of svc-gate (its readiness gate), though its container is ready.
+GATE = "zelqora.test/confirmed"
+
+
+def web_app(name: str, copies: int = 1, gate: str = "") -> str:
+    pod = {"containers": [{"name": "web", "image": "nginx:alpine", "ports": [{"name": "http", "containerPort": 80}]}]}
+    if gate:
+        pod["readinessGates"] = [{"conditionType": gate}]
+    template = {"metadata": {"labels": {"app": name}}, "spec": pod}
+    return json.dumps({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": name, "namespace": NS},
+                       "spec": {"replicas": copies, "selector": {"matchLabels": {"app": name}}, "template": template}})
+
+
+def service(name: str, app: str, port: str | int = 80) -> str:
+    return json.dumps({"apiVersion": "v1", "kind": "Service", "metadata": {"name": name, "namespace": NS},
+                       "spec": {"selector": {"app": app}, "ports": [{"port": 80, "targetPort": port}]}})
+
+
+SERVICES = (
+    web_app("svc-app"), web_app("svc-gate", gate=GATE), web_app("svc-zero", copies=0),
+    service("svc-app", "svc-typo"), service("svc-port", "svc-app", "web"), service("svc-gate", "svc-gate"),
+    service("svc-good", "svc-app", "http"), service("svc-zero", "svc-zero"), service("svc-crasher", "crasher"),
+)
+
+
 def job(name: str, script: str, retries: int, schedule: str = "", volume: str = "", restart: str = "Never", settings: str = "") -> str:
     """A Job, or with a `schedule` a CronJob, that runs `script`. `volume` is a directory of the node, mounted at /data;
     `settings` a ConfigMap that may be missing, as environment variables."""
@@ -337,7 +363,7 @@ def deploy() -> None:
     node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
     subprocess.run(["docker", "exec", node, "sh", "-c", f"mkdir -p {SMALL_DISK} && mount -t tmpfs -o size=64m tmpfs {SMALL_DISK}"],
                    check=True, timeout=60)
-    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, full_volume(node)):
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, *SERVICES, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
     for name, cpu in (("big-web", "100m"), ("big-new", "500")):  # without copies until it asks for that: big-new must never run
         kubectl("create", "deployment", name, "--image=nginx:alpine", "--replicas=0", "-n", NS)
@@ -707,6 +733,48 @@ def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
            f"and it says that running it again didn't help (says {plan['fix']})")
 
 
+def check_services_without_pods(api: Api, expect) -> None:
+    """Growth item 1, part A: each Service that leads to no ready pod is reported with the reason, and closes when it is put
+    right. None of the others is: one that works, an app scaled to zero, a crashed app's, and the cluster's own."""
+    issues = wait_for_plans(api, {name: "service_without_pods" for name in ("svc-app", "svc-port", "svc-gate")}, timeout=180)
+    for name, reason, words in (
+        ("svc-app", "labels", "app=svc-typo. The pods of Deployment svc-app have app=svc-app."),
+        ("svc-port", "port", 'named "web", and its pods have no such port. They have http (80 TCP).'),
+        ("svc-gate", "not_ready", GATE),
+    ):
+        issue = issues[name]
+        print(f"{name}: {issue['message']} :: {issue['fix_plan']['fix']}", flush=True)
+        expect((issue["pod_name"], issue["status"], (issue.get("service") or {}).get("reason")) == (name, "ServiceWithoutPods", reason)
+               and words in issue["message"], f"{name}: the reason is named (is {issue.get('service')}: {issue['message']})")
+        expect(issue["fix_plan"]["action"] is None, f"{name}: no fix is offered")
+
+    named = None
+    deadline = time.time() + 90
+    while not named and time.time() < deadline:  # between two crashes its pod is ready for a moment
+        named = next((i for i in api.issues() if i.get("pod_name", "").startswith("crasher-") and i.get("services")), None)
+        time.sleep(0 if named else 2)
+    expect(bool(named) and named["services"] == ["svc-crasher"] and "Service svc-crasher has no ready pod now" in named["fix_plan"]["problem"],
+           f"the incident of a crashed app names its Service (is {(named or {}).get('services')})")
+
+    def found() -> dict[str, str]:
+        rows = api.call("GET", "/incidents", cluster_id=api.cluster_id, limit="200")
+        return {f"{i.get('namespace')}/{i.get('pod_name')}": i["status"] for i in rows if i.get("issue_type") == "ServiceWithoutPods"}
+
+    bad = {f"{NS}/{name}" for name in ("svc-app", "svc-port", "svc-gate")}
+    expect(set(found()) == bad, f"no other Service of the cluster ever got an incident (have {found()})")
+    unread = [n for n in api.call("GET", f"/clusters/{api.cluster_id}").get("not_checked") or [] if "Service" in n]
+    expect(not unread, f"every Service could be checked (says {unread})")
+
+    kubectl("patch", "service", "svc-app", "-n", NS, "-p", json.dumps({"spec": {"selector": {"app": "svc-app"}}}))
+    kubectl("patch", "service", "svc-port", "-n", NS, "-p", json.dumps({"spec": {"ports": [{"port": 80, "targetPort": "http"}]}}))
+    gated = kubectl("get", "pods", "-n", NS, "-l", "app=svc-gate", "-o", "jsonpath={.items[0].metadata.name}")
+    kubectl("patch", "pod", gated, "-n", NS, "--subresource=status", "-p", json.dumps({"status": {"conditions": [{"type": GATE, "status": "True"}]}}))
+    deadline = time.time() + 60
+    while set(found().values()) != {"RESOLVED"} and time.time() < deadline:
+        time.sleep(3)
+    expect(found() == dict.fromkeys(bad, "RESOLVED"), f"their incidents close once they lead to a ready pod (are {found()})")
+
+
 def jobs_now() -> set[str]:
     return set(kubectl("get", "jobs", "-n", NS, "-o", "jsonpath={.items[*].metadata.name}").split())
 
@@ -928,6 +996,7 @@ def main() -> int:
     check_versions_that_never_start(api, expect, good_revisions)
     check_requests_no_node_has(api, expect)
     check_failed_jobs_and_full_volume(api, expect)
+    check_services_without_pods(api, expect)
     check_dry_run(api, expect)
     check_runbook(api, expect)
 

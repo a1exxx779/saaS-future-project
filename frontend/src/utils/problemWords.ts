@@ -22,10 +22,11 @@ const WORDS: Record<string, string> = {
   JobFailed: 'Job failed',
   CronJobFailed: 'Scheduled job failed',
   VolumeAlmostFull: 'Volume almost full',
+  ServiceWithoutPods: 'Service leads to no ready pod',
 };
 
 /** These say the same as their term, so it adds nothing. */
-const SAME = ['JobFailed', 'CronJobFailed', 'VolumeAlmostFull'];
+const SAME = ['JobFailed', 'CronJobFailed', 'VolumeAlmostFull', 'ServiceWithoutPods'];
 
 /** The statuses somebody may mean who types these words: what the pages show has to be found by searching for it. */
 export function statusesFor(text: string): string[] {
