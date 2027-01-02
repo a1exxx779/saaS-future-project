@@ -116,8 +116,8 @@ describe('an admin chooses the clusters a member sees', () => {
     expect(sent('PATCH', MEMBER)).toEqual([]);
   });
 
-  it('names clusters that are gone as such, and reads an older server’s members as unlimited', () => {
-    expect(clustersText({ all_clusters: false, cluster_ids: [] }, CLUSTERS)).toBe('None: the chosen ones were removed');
+  it('never reads none left as all, and reads an older server’s members as unlimited', () => {
+    expect(clustersText({ all_clusters: false, cluster_ids: [] }, CLUSTERS)).toBe('None');
     expect(clustersText({ all_clusters: false, cluster_ids: ['c-staging', 'c-new'] }, CLUSTERS)).toBe('staging, c-new');
     expect(clustersText({}, CLUSTERS)).toBe('All');
   });

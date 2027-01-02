@@ -19,7 +19,7 @@ import { isRemediationInFlight, REMEDIATION_UPDATE_EVENT } from '../utils/remedi
 import { clusterRow } from '../utils/clusterRows';
 import { messageOf } from '../utils/incidents';
 import { reportedAgo, reportRhythm } from '../utils/clusterState';
-import { hasRole } from '../utils/roles';
+import { canOperate, hasRole } from '../utils/roles';
 import { ClusterDetailBanners } from './cluster-detail/ClusterDetailBanners';
 import { ClusterIssuesTab } from './cluster-detail/ClusterIssuesTab';
 import type { SendFix, WorkloadView } from './cluster-detail/ClusterIssuesTab';
@@ -94,12 +94,11 @@ export default function ClusterDetailModal({
   // Why the last rotation failed (only admins may rotate), shown instead of nothing happening.
   const [rotateError, setRotateError] = useState<string | null>(null);
   const now = useNow();
-  const canManage = hasRole(user, 'operator');
+  const clusterId = cluster?.cluster_id || cluster?.id || '';
+  const canManage = canOperate(user, clusterId);
   const isAdmin = hasRole(user, 'admin');
 
   const [trackedActionId, setTrackedActionId] = useState<string | null>(null);
-
-  const clusterId = cluster?.cluster_id || cluster?.id || '';
 
   const fetchRemediationStatus = useCallback(async (isCancelled: () => boolean = () => false) => {
     if (!clusterId) return;

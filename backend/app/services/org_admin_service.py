@@ -10,9 +10,19 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.cluster_access import stored_limit
+from app.core.cluster_access import allowed_clusters, only_operates
 from app.core.time_utils import format_utc_iso
-from app.db.models import ClusterDB, NewOrgInviteDB, OrgInviteDB, ScimGroupDB, ScimGroupMemberDB, ScimTokenDB, UserDB
+from app.db.models import (
+    ClusterDB,
+    NewOrgInviteDB,
+    OrgInviteDB,
+    ScimGroupDB,
+    ScimGroupMemberDB,
+    ScimTokenDB,
+    TeamDB,
+    TeamMemberDB,
+    UserDB,
+)
 from app.services.audit import record_audit_event
 from app.services.plans import require_room_for_user
 from app.services.server_operator import is_operator_address
@@ -30,18 +40,19 @@ def _require_org_admin(user: UserDB) -> str:
 
 
 def _groups_giving_roles(db: Session, org_id: str, user_id: str | None = None) -> dict[str, list[str]]:
-    """The names of the identity provider's groups that give each user the role they have, by user id. A group with a
+    """The names of the teams and the identity provider's groups that give each user the role they have, by user id. One with a
     lower role isn't named."""
-    query = (
-        db.query(ScimGroupMemberDB.user_id, ScimGroupDB.name)
-        .join(ScimGroupDB, ScimGroupDB.id == ScimGroupMemberDB.group_id)
-        .join(UserDB, UserDB.id == ScimGroupMemberDB.user_id)
-        .filter(ScimGroupDB.org_id == org_id, ScimGroupDB.role == UserDB.role)
-    )
-    if user_id is not None:
-        query = query.filter(ScimGroupMemberDB.user_id == user_id)
+    named: list[tuple[str, str]] = []
+    for team, member, team_id in ((ScimGroupDB, ScimGroupMemberDB, ScimGroupMemberDB.group_id), (TeamDB, TeamMemberDB, TeamMemberDB.team_id)):
+        query = (
+            db.query(member.user_id, team.name)
+            .join(team, team.id == team_id)
+            .join(UserDB, UserDB.id == member.user_id)
+            .filter(team.org_id == org_id, team.role == UserDB.role)
+        )
+        named += query.all() if user_id is None else query.filter(member.user_id == user_id).all()
     groups: dict[str, list[str]] = {}
-    for member_id, name in query.order_by(ScimGroupDB.name_key.asc()):
+    for member_id, name in sorted(named, key=lambda row: row[1].casefold()):
         groups.setdefault(member_id, []).append(name)
     return groups
 
@@ -55,16 +66,20 @@ def known_clusters(db: Session, org_id: str) -> set[str]:
     return {c for (c,) in db.query(ClusterDB.id).filter(ClusterDB.org_id == org_id)}
 
 
-def limit_view(row: UserDB | OrgInviteDB, known: set[str]) -> dict[str, Any]:
-    """Which clusters a member may see, or an invite gives. A cluster that was removed since isn't named."""
-    limit = None if (row.role or "viewer").lower() == "admin" else stored_limit(row.cluster_ids_json)
-    return {"all_clusters": limit is None, "cluster_ids": [c for c in limit or [] if c in known]}
+def limit_view(row: UserDB | OrgInviteDB | ScimGroupDB | TeamDB, known: set[str]) -> dict[str, Any]:
+    """Which clusters a member may see, or an invite or a team gives. `operator_cluster_ids` is a list only for an operator who
+    may change some of them and only look at the others. A cluster that was removed since isn't named."""
+    sees, changes = allowed_clusters(row), only_operates(row)
+    return {
+        "all_clusters": sees is None,
+        "cluster_ids": sorted(known.intersection(sees or ())),
+        "operator_cluster_ids": None if changes is None else [c for c in changes if c in known],
+    }
 
 
-def limit_text(cluster_ids_json: str | None) -> str:
+def limit_text(clusters: Iterable[str] | None) -> str:
     """For the audit log."""
-    limit = stored_limit(cluster_ids_json)
-    return "all" if limit is None else "+".join(limit) or "none"
+    return "all" if clusters is None else "+".join(sorted(clusters)) or "none"
 
 
 def chosen_clusters(db: Session, org_id: str, role: str, all_clusters: bool, cluster_ids: Iterable[str]) -> str | None:
@@ -95,6 +110,7 @@ def _serialize_member(u: UserDB, known: set[str], groups: list[str] | None = Non
         "role_from_group": _role_from_group(u),
         "role_groups": (groups or []) if _role_from_group(u) else [],
         **limit_view(u, known),
+        "clusters_from_group": _role_from_group(u) and u.team_access_json is not None,
         "is_active": True if u.is_active is None else bool(u.is_active),
         "mfa_enabled": bool(getattr(u, "mfa_enabled", False)),
         "created_at": created_str,
@@ -197,6 +213,7 @@ def update_org_member_service(
     if not member:
         raise HTTPException(status_code=404, detail=f"Member '{member_id}' not found in organization.")
 
+    saw = allowed_clusters(member)
     new_role = (member.role or "viewer").lower()
     if role is not None:
         role_clean = role.strip().lower()
@@ -207,14 +224,21 @@ def update_org_member_service(
             if _role_from_group(member):
                 raise HTTPException(
                     status_code=409,
-                    detail="This member's role comes from a group in your identity provider. Change their groups there, or the "
-                    "role of the group under Groups and roles.",
+                    detail="This member's role comes from a team or a group in your identity provider. Change who is in it, or "
+                    "what it may do: a team's under People, a group's under Sign-in.",
                 )
             member.role_from_group = False
 
-    prev_limit = new_limit = member.cluster_ids_json
+    new_limit, by_hand = member.cluster_ids_json, new_role != (member.role or "viewer").lower()
     if all_clusters is not None or cluster_ids:
-        new_limit = chosen_clusters(db, org_id, new_role, all_clusters is not False, cluster_ids)
+        if _role_from_group(member) and member.team_access_json is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="The clusters this member sees come from their teams. Change the team's clusters, or who is in it.",
+            )
+        new_limit, by_hand = chosen_clusters(db, org_id, new_role, all_clusters is not False, cluster_ids), True
+    elif by_hand and member.team_access_json is not None:  # what their former teams left them, from now on set by hand
+        new_limit = None if saw is None else json.dumps(sorted(saw))
 
     new_active = True if member.is_active is None else bool(member.is_active)
     if is_active is not None:
@@ -230,6 +254,8 @@ def update_org_member_service(
     member.role = new_role
     member.is_active = new_active
     member.cluster_ids_json = new_limit
+    if by_hand:
+        member.team_access_json = None
     invites = "" if new_role == "admin" and new_active else revoke_open_invites_of(db, member)
     db.commit()
     db.refresh(member)
@@ -244,7 +270,7 @@ def update_org_member_service(
         result="SUCCESS",
         ip_address=client_ip,
         details=f"member_id={member.id}, role:{prev_role}->{new_role}, active:{prev_active}->{new_active}"
-        + (f", clusters:{limit_text(prev_limit)}->{limit_text(new_limit)}" if new_limit != prev_limit else "")
+        + (f", clusters:{limit_text(saw)}->{limit_text(allowed_clusters(member))}" if allowed_clusters(member) != saw else "")
         + invites,
     )
     return _serialize_member(member, known_clusters(db, org_id), _groups_giving_roles(db, org_id, member.id).get(member.id))

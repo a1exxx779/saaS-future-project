@@ -14,7 +14,7 @@ import { soundFx } from '../utils/audioFx';
 import { clusterRow, sortClusterRows } from '../utils/clusterRows';
 import type { ClusterRow } from '../utils/clusterRows';
 import { isOverdue, reportedAgo } from '../utils/clusterState';
-import { canConnectClusters, hasRole, LIMITED } from '../utils/roles';
+import { canConnectClusters, canOperate, LIMITED } from '../utils/roles';
 
 const PAGE_SIZE = 50;
 /** Every cluster that isn't healthy: one without data isn't known to be well. */
@@ -57,7 +57,6 @@ export default function ClustersPage({
   user, clusters, filteredClusters, loaded, loadError, onRetry, searchQuery, setSearchQuery, setSelectedCluster, setShowAddModal, triggerToast,
 }: ClustersPageProps) {
   const now = useNow();
-  const canManage = hasRole(user, 'operator');
   const canConnect = canConnectClusters(user);
   const limited = Boolean(user?.limited_to_clusters);
   const [{ state }, show] = useView(SHOWN, { allowed: ALLOWED });
@@ -84,7 +83,7 @@ export default function ClustersPage({
           {r.problem || <span className="zq-inc-muted">None reported</span>}{r.term && <>{' '}<span className="zq-attn-term">{r.term}</span></>}
           {r.detail && <div className="zq-inc-muted">{r.detail}</div>}
           {!all && r.update?.severity === 'critical' && <div className="zq-agent-update">Its agent can’t run fixes until it is updated</div>}
-          {all && canManage && r.issue && <ClusterQuickFix key={`${r.issue.namespace}/${r.issue.pod_name}/${r.issue.status}`} cluster={r.cluster} issue={r.issue} triggerToast={triggerToast} />}
+          {all && canOperate(user, r.id) && r.issue && <ClusterQuickFix key={`${r.issue.namespace}/${r.issue.pod_name}/${r.issue.status}`} cluster={r.cluster} issue={r.issue} triggerToast={triggerToast} />}
         </div>
       ),
     },

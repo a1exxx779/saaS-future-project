@@ -51,6 +51,8 @@ class UserDB(Base):
     role_from_group = Column(Boolean, nullable=False, default=False, server_default=false())
     # JSON list: the only clusters this viewer or operator may see (app.core.cluster_access). NULL: no limit.
     cluster_ids_json = Column(Text, nullable=True)
+    # The roles and clusters their teams give, when a team chose clusters (app.services.group_roles). NULL: none did.
+    team_access_json = Column(Text, nullable=True)
     # TOTP MFA (local accounts). Secrets are Fernet-encrypted; recovery codes are stored as SHA-256 hashes.
     mfa_enabled = Column(Boolean, nullable=False, default=False)
     mfa_secret_enc = Column(String, nullable=True)
@@ -432,6 +434,7 @@ class ScimGroupDB(Base):
     name_key = Column(String, nullable=False)  # the name whatever its case: two groups can't differ by that alone
     external_id = Column(String, nullable=True)
     role = Column(String, nullable=True)  # what an admin here lets its members do; NULL: the group decides nothing
+    cluster_ids_json = Column(Text, nullable=True)  # JSON list: in which clusters. NULL: all. Only with a role.
     created_at = Column(UTCDateTime, default=utc_now, nullable=False)
     updated_at = Column(UTCDateTime, default=utc_now, nullable=False)
 
@@ -444,6 +447,31 @@ class ScimGroupMemberDB(Base):
     group_id = Column(String, ForeignKey("scim_groups.id", name="fk_scim_group_members_group_id", ondelete="CASCADE"), primary_key=True)
     user_id = Column(String, ForeignKey("users.id", name="fk_scim_group_members_user_id", ondelete="CASCADE"), primary_key=True, index=True)
     org_id = Column(String, ForeignKey("organizations.id", name="fk_scim_group_members_org_id"), nullable=False, index=True)
+
+
+class TeamDB(Base):
+    """Members of the organization whom an admin gives a role and clusters together (app.services.teams). It works like a group of
+    the identity provider, but the members are chosen here, and SCIM neither sees nor changes it."""
+
+    __tablename__ = "teams"
+    __table_args__ = (UniqueConstraint("org_id", "name_key", name="uq_teams_org_name"),)
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("team"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_teams_org_id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False)  # the name whatever its case
+    role = Column(String, nullable=False)
+    cluster_ids_json = Column(Text, nullable=True)  # as in ScimGroupDB
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    updated_at = Column(UTCDateTime, default=utc_now, nullable=False)
+
+
+class TeamMemberDB(Base):
+    __tablename__ = "team_members"
+
+    team_id = Column(String, ForeignKey("teams.id", name="fk_team_members_team_id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String, ForeignKey("users.id", name="fk_team_members_user_id", ondelete="CASCADE"), primary_key=True, index=True)
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_team_members_org_id"), nullable=False, index=True)
 
 
 class RevokedTokenDB(Base):

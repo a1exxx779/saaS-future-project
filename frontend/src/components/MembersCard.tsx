@@ -24,10 +24,12 @@ export interface Member extends ClusterAccess {
   email: string;
   full_name?: string | null;
   role: Role;
-  /** Their groups in the identity provider decide the role; it can't be changed here. */
+  /** Their teams, or their groups in the identity provider, decide the role; it can't be changed here. */
   role_from_group?: boolean;
-  /** The names of those groups. */
+  /** The names of those that give it. */
   role_groups?: string[];
+  /** So do their clusters, as one of those chose clusters. */
+  clusters_from_group?: boolean;
   is_active: boolean;
   mfa_enabled?: boolean;
 }
@@ -100,7 +102,7 @@ export default function MembersCard({ userId, members, clusters, triggerToast, a
     },
     {
       key: 'role', title: 'Role', sort: 'asc', cell: (m) => (m.role_from_group ? (
-        <div>{ROLE_NAMES[m.role]}<div className="zq-inc-muted">{m.role_groups?.length ? `from ${m.role_groups.join(', ')}` : 'from the identity provider'}</div></div>
+        <div>{ROLE_NAMES[m.role]}<div className="zq-inc-muted">{m.role_groups?.length ? `from ${m.role_groups.join(', ')}` : 'from a team or group'}</div></div>
       ) : (
         <select
           aria-label={`Role of ${nameOf(m)}`} className="form-input zq-role" value={m.role} disabled={busy === m.id}
@@ -114,7 +116,7 @@ export default function MembersCard({ userId, members, clusters, triggerToast, a
       key: 'clusters', title: 'Clusters', cell: (m) => (
         <div className="zq-row-actions">
           <span>{clustersText(m, clusters)}</span>
-          {m.role !== 'admin' && (
+          {m.role !== 'admin' && !m.clusters_from_group && (
             <button id={buttonOf(m)} type="button" className="btn btn-secondary zq-btn-sm" disabled={busy === m.id} aria-label={`Choose the clusters ${nameOf(m)} sees`} onClick={() => setChoosing(m)}>
               <Pencil size={12} aria-hidden="true" /> Choose
             </button>
@@ -173,6 +175,7 @@ export default function MembersCard({ userId, members, clusters, triggerToast, a
             <li><strong>{ROLE_NAMES.admin}</strong>: also manages the organization: people, sign-in, rules, AI and data.</li>
           </ul>
           <p>A viewer or an operator can be limited to chosen clusters. Everything they see is then only about those, and they can’t connect another one.</p>
+          <p>Somebody in a team has what the team gives: change the team, or who is in it.</p>
         </details>
         </>
       )}

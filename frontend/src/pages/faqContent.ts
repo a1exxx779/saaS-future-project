@@ -290,13 +290,14 @@ export const FAQ_DATA: FaqEntry[] = [
     id: 'team-and-roles',
     category: 'accounts',
     question: 'How do I add my team, and what may each person do?',
-    tags: ['invite', 'users', 'roles', 'viewer', 'operator', 'admin', 'members', 'rbac', 'team'],
+    tags: ['invite', 'users', 'roles', 'viewer', 'operator', 'admin', 'members', 'rbac', 'team', 'teams'],
     answer: 'An admin invites people under **Settings**, **People**, by email or with an invite token to pass on. Each person has one of three roles:',
     bulletPoints: [
       '**Viewer:** sees everything in the organization except the admin settings, and changes nothing.',
       '**Operator:** also connects clusters, runs and approves fixes, and runs runbooks.',
       '**Admin:** also manages members, sign-in, AI, alerts, runbooks and each cluster’s fix rules.',
       '**Only some clusters:** an admin can limit a viewer or an operator to chosen clusters, under **Settings**, **People** or already in the invite. They then see nothing of the others: no incidents, costs, reports, alerts or chat answers about them. Somebody who is limited can’t connect a cluster. An admin always sees all of them.',
+      '**Teams:** give several people the same role and clusters at once, under **Settings**, **People**. The role counts only for the team’s own clusters, so somebody can be an operator of one team’s clusters and only look at another’s. ZELQORA says whose access changes before you save.',
     ],
   },
   {
@@ -308,7 +309,7 @@ export const FAQ_DATA: FaqEntry[] = [
     bulletPoints: [
       '**Two-factor:** turn it on under **Settings**, **Your account**, with an authenticator app. Admins can require it for everybody who signs in with a password, under **Sign-in**.',
       '**Single sign-on:** admins connect an OpenID Connect or SAML 2.0 identity provider under **Settings**, **Sign-in**.',
-      '**Automatic accounts (SCIM 2.0):** your identity provider can create, update and suspend users, and send its groups. An admin chooses in ZELQORA which role each group gives, and members get it when they join and lose it when they leave.',
+      '**Automatic accounts (SCIM 2.0):** your identity provider can create, update and suspend users, and send its groups. An admin chooses in ZELQORA which role each group gives, and for which clusters. Members get it when they join and lose it when they leave.',
     ],
   },
   {

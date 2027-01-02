@@ -12,7 +12,7 @@ import '../styles/forms.css';
 import '../styles/settings.css';
 
 export interface SettingsPageProps {
-  user?: { email?: string; full_name?: string | null; role?: string; org_id?: string; limited_to_clusters?: boolean } | null;
+  user?: { email?: string; full_name?: string | null; role?: string; org_id?: string; limited_to_clusters?: boolean; operator_clusters?: string[] | null } | null;
   onSessionRenewed?: (token: string) => void;
   triggerToast?: TriggerToast;
 }
@@ -37,7 +37,7 @@ export default function SettingsPage({ user = null, onSessionRenewed, triggerToa
         <dl className="zq-facts">
           <div><dt>Signed in as</dt><dd>{user?.full_name || user?.email || 'Nobody'}</dd></div>
           {user?.full_name && <div><dt>Email address</dt><dd>{user.email}</dd></div>}
-          <div><dt>Role</dt><dd>{ROLE_NAMES[role] || 'None'}</dd></div>
+          <div><dt>Role</dt><dd>{ROLE_NAMES[role] || 'None'}{user?.operator_clusters && `, for ${user.operator_clusters.length} of the clusters you see. You only look at the others`}</dd></div>
           <div><dt>Clusters</dt><dd>{user?.limited_to_clusters ? 'Only the ones an admin chose for you' : 'All of your organization'}</dd></div>
           <div><dt>Organization ID</dt><dd>{user?.org_id || 'org-default'}</dd></div>
           <div><dt>ZELQORA version</dt><dd>{version ? `v${version}` : 'Unknown'}</dd></div>

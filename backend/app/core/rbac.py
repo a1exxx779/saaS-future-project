@@ -1,8 +1,11 @@
+from typing import Iterator
+
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_current_user
-from app.core.cluster_access import allowed_clusters, cluster_column
+from app.core.cluster_access import act_as_operator, allowed_clusters, cluster_column
+from app.db.database import get_db
 from app.db.models import ClusterDB, UserDB
 
 ROLE_LEVELS = {
@@ -12,18 +15,31 @@ ROLE_LEVELS = {
 }
 
 
-def require_role(min_role: str):
-    """FastAPI dependency enforcing a minimum RBAC role (viewer < operator < admin)."""
+ONLY_A_VIEWER = "Or you may look at it but not change it: your teams make you an operator of other clusters only."
+
+
+def require_role(min_role: str, *, every_cluster: bool = False):
+    """FastAPI dependency enforcing a minimum RBAC role (viewer < operator < admin).
+
+    Asking for an operator also hides the clusters where the user is only a viewer, so that no route has to think of it. With
+    `every_cluster` it doesn't: for a route that changes nothing about a cluster, but answers with a list of them."""
     required_level = ROLE_LEVELS[min_role]
 
-    def _checker(user: UserDB = Depends(require_current_user)) -> UserDB:
+    def _checker(user: UserDB = Depends(require_current_user), db: Session = Depends(get_db)) -> Iterator[UserDB]:
         user_role = (getattr(user, "role", None) or "viewer").lower()
         if ROLE_LEVELS.get(user_role, 0) < required_level:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Insufficient permissions: '{min_role}' role required (current role: '{user_role}').",
             )
-        return user
+        hides_some = min_role == "operator" and not every_cluster and act_as_operator(db, user)
+        try:
+            yield user
+        except HTTPException as exc:
+            if hides_some and exc.status_code == status.HTTP_404_NOT_FOUND:
+                # The same for one that doesn't exist, so it tells nothing about that.
+                raise HTTPException(status_code=exc.status_code, detail=f"{exc.detail} {ONLY_A_VIEWER}", headers=exc.headers) from exc
+            raise
 
     return _checker
 

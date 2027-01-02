@@ -73,6 +73,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [A6](#a6-two-factor) Two-factor | partly | not yet |
 | [A7](#a7-delete-an-organization) Delete an organization | partly | not yet |
 | [A8](#a8-only-some-clusters) Only some clusters | partly | not yet |
+| [A9](#a9-a-team) A team | partly | not yet |
 | **Signing in with Okta** | | |
 | [S1](#s1-sign-in-through-okta) Sign in through Okta | partly | not yet |
 | [S2](#s2-okta-adds-an-account) Okta adds an account | partly | not yet |
@@ -1270,6 +1271,27 @@ You need two clusters: the test cluster, and a [demo cluster](#c6-the-demo-clust
 - After step 4, they can approve fixes of the demo cluster, but there is no **Connect a cluster**.
 - After step 5, both clusters. Under **Audit log** you find both changes, with the clusters before and after.
 
+### A9. A team
+
+Needs the two clusters and the person of A8. Do this before A7 too.
+
+**Do**
+
+1. Under **Settings**, **People**, press **New team**. Name it `Everybody`, leave the role **Viewer** and all clusters, and tick the person. Press **See what changes**, then **Create the team**.
+2. Make a second team, `Demo`: the role **Operator**, only the demo cluster, and the same person. Read what it says before you press **Create the team**.
+3. Reload their window. Open **Clusters**, then each of the two clusters.
+4. Look at the person under **Members**.
+5. Press **Delete** beside `Demo`, read what changes, and press **Delete the team**. Reload their window.
+6. Delete `Everybody` too. Then set the person's role and clusters by hand, as they were before.
+
+**You should see**
+
+- In step 2, before you press the button: the person goes from Viewer to Operator, and is an operator of the demo cluster only.
+- After step 3: they see both clusters, but only the demo cluster has **Diagnose and fix**. There is no **Connect a cluster**.
+- After step 4: their role says **from Demo**, and there is nothing to choose for the role or the clusters.
+- After step 5: they are a Viewer, and still see both clusters.
+- After step 6, you can choose their role and clusters again. Under **Audit log** you find the teams, and each change of what the person may do.
+
 ## Signing in with Okta
 
 Okta is a service companies use to manage who works there and what they may open. These tests use a free Okta account for trying things out. Do them in order: each one builds on the one before. About an hour for all four.
@@ -1388,14 +1410,16 @@ Needs S2.
 2. On the app's **Push Groups** tab, press **Push Groups**, **Find groups by name**, choose the group, and press **Save**.
 3. In ZELQORA, reload **Settings**, **Sign-in**. Under **Groups and roles**, give the group the role **Operator**. ZELQORA first says whose role that changes. Press **Give the role Operator**.
 4. Look at Ben under **People**.
-5. In Okta, take Ben out of the group. Wait a minute, and look again.
+5. If you have two clusters: press **Choose** beside the group's clusters, choose only one, press **See what changes** and **Save the clusters**. Look at Ben again.
+6. In Okta, take Ben out of the group. Wait a minute, and look again.
 
 **You should see**
 
 - After step 2: the group in ZELQORA, with 1 member and no role. Nobody's role has changed.
 - In step 3: Ben's name, from Viewer to Operator, before you press the button.
 - After step 4: Ben is an Operator.
-- After step 5: Ben is a Viewer again.
+- After step 5: Ben's clusters are the one you chose.
+- After step 6: Ben is a Viewer again. If you did step 5, he sees no cluster until you choose some for him.
 
 ### S4. Somebody leaves the company
 
@@ -1681,6 +1705,7 @@ Cluster (for example minikube in Codespaces):
 - [ ] A6 Two-factor
 - [ ] A7 Delete an organization
 - [ ] A8 Only some clusters
+- [ ] A9 A team
 
 **Signing in with Okta**
 - [ ] S1 Sign in through Okta

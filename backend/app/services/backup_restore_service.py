@@ -25,6 +25,7 @@ from app.db.models import (
     RemediationPolicyDB,
     RunbookDB,
     ScimGroupDB,
+    TeamDB,
     UserDB,
 )
 from app.services.alerting import destination_view
@@ -72,8 +73,8 @@ _AUDIT_FIELDS = (
     "id", "org_id", "action", "actor_id", "actor_email", "target", "result", "ip_address", "details", "prev_hash",
     "entry_hash", "created_at",
 )
-_MEMBER_FIELDS = ("id", "email", "full_name", "role", "cluster_ids_json", "is_active", "mfa_enabled", "created_at")
-_GROUP_FIELDS = ("id", "name", "role", "created_at")
+_MEMBER_FIELDS = ("id", "email", "full_name", "role", "cluster_ids_json", "team_access_json", "is_active", "mfa_enabled", "created_at")
+_GROUP_FIELDS = ("id", "name", "role", "cluster_ids_json", "created_at")  # also a team's
 _INVITE_FIELDS = ("id", "email", "role", "cluster_ids_json", "created_by", "created_at", "expires_at", "used_at")
 
 _ROWS_AT_A_TIME = 1000
@@ -105,6 +106,7 @@ _EXPORT_SECTIONS: tuple[tuple[str, Any, Any, Callable[[Any], dict[str, Any]]], .
     ("incident_events", IncidentEventDB, IncidentEventDB.ts, _fields(_EVENT_FIELDS)),
     ("members", UserDB, UserDB.created_at, _fields(_MEMBER_FIELDS)),
     ("groups", ScimGroupDB, ScimGroupDB.created_at, _fields(_GROUP_FIELDS)),
+    ("teams", TeamDB, TeamDB.created_at, _fields(_GROUP_FIELDS)),
     ("invites", OrgInviteDB, OrgInviteDB.created_at, _fields(_INVITE_FIELDS)),
     ("runbooks", RunbookDB, RunbookDB.name, runbook_view),
     ("alert_destinations", AlertDestinationDB, AlertDestinationDB.created_at, destination_view),
