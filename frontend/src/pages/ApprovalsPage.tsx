@@ -13,6 +13,7 @@ import type { TriggerToast } from '../hooks/useToast';
 import { Count } from '../components/FleetTable';
 import Placeholder, { CardsShape } from '../components/Placeholder';
 import type { Fix, UserResponse } from '../types/api';
+import { costFixResult } from '../utils/costFixes';
 import { formatDuration, formatTime } from '../utils/incidents';
 import { describeAction, describeRemediationStatus, fixBadge, fixDetails, REMEDIATION_UPDATE_EVENT } from '../utils/remediationStatus';
 
@@ -73,7 +74,7 @@ function RecentFixes({ fixes, canAct, decisions }: { fixes: Fix[]; canAct: boole
                 </td>
                 <td data-label="Result">
                   <div>
-                    <span className={`badge ${fixBadge(fix.status)}`}>{describeRemediationStatus(fix.status).label}</span>
+                    <span className={`badge ${fixBadge(fix.status)}`}>{fix.for_costs ? costFixResult(fix.status) : describeRemediationStatus(fix.status).label}</span>
                     {fix.rolled_back && <p>The change was undone automatically.</p>}
                     {fixDetails(fix.verification_details) && <p>{fixDetails(fix.verification_details)}</p>}
                     <PullRequestLink fix={fix} describedBy={`recent-${fix.action_id}`} />

@@ -425,6 +425,29 @@ spec:
           image: nginx:alpine
           resources: {{requests: {{memory: 64Mi}}}}
 """
+
+
+def hungry(name: str, requests: str, ready_from: int = 0) -> str:
+    """An app that works and asks for much more than it uses. With `ready_from`, it is ready only while it asks for that many
+    thousandths of a CPU: one that can't do with less."""
+    web = {"name": "web", "image": "nginx:alpine", "resources": {"requests": json.loads(requests)}}
+    if ready_from:
+        web["env"] = [{"name": "ASKS", "valueFrom": {"resourceFieldRef": {"containerName": "web", "resource": "requests.cpu", "divisor": "1m"}}}]
+        web["readinessProbe"] = {"exec": {"command": ["sh", "-c", f'[ "$ASKS" -ge {ready_from} ]']}, "periodSeconds": 2}
+    template = {"metadata": {"labels": {"app": name}}, "spec": {"containers": [web]}}
+    return json.dumps({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": name, "namespace": NS},
+                       "spec": {"replicas": 1, "selector": {"matchLabels": {"app": name}}, "template": template}})
+
+
+# Growth item 2: three apps that work and ask for more than they use. The last has an autoscaler that counts in percent of it.
+HUNGRY = (
+    hungry("idle-app", '{"cpu": "300m", "memory": "400Mi"}'),
+    hungry("needs-it", '{"cpu": "300m"}', ready_from=300),
+    hungry("autoscaled", '{"cpu": "300m"}'),
+    json.dumps({"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler", "metadata": {"name": "autoscaled", "namespace": NS},
+                "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "autoscaled"}, "minReplicas": 1, "maxReplicas": 1,
+                         "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 50}}}]}}),
+)
 # name -> (workload, container, the request that is far too high, the one its working copies ask for)
 TOO_HIGH = {
     "big-web-": ("deployment/big-web", "nginx", "cpu=500", "cpu=100m"),
@@ -478,7 +501,7 @@ def deploy() -> None:
     node = kubectl("get", "nodes", "-o", "jsonpath={.items[0].metadata.name}")
     subprocess.run(["docker", "exec", node, "sh", "-c", f"mkdir -p {SMALL_DISK} && mount -t tmpfs -o size=64m tmpfs {SMALL_DISK}"],
                    check=True, timeout=60)
-    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, *SERVICES, *ROUTES, full_volume(node)):
+    for manifest in (OOM_APP, CRASHER, SLOWFAIL, OOM_STS, LONELY, KILLED, WAITING_INIT, BIG_DB, *JOBS, *SERVICES, *ROUTES, *HUNGRY, full_volume(node)):
         kubectl("apply", "-f", "-", stdin=manifest)
     for name, cpu in (("big-web", "100m"), ("big-new", "500")):  # without copies until it asks for that: big-new must never run
         kubectl("create", "deployment", name, "--image=nginx:alpine", "--replicas=0", "-n", NS)
@@ -795,6 +818,57 @@ def check_requests_no_node_has(api: Api, expect) -> None:
         ready = kubectl("get", workload, "-n", NS, "-o", "jsonpath={.status.readyReplicas}/{.spec.replicas} {.status.updatedReplicas}")
         expect(act.get("status") == "COMPLETED" and f"{resource}={now}" == enough, f"{workload}: asks for {enough} once approved (is {act.get('status')}, {now})")
         expect(ready in ("1/1 1", "2/2 2"), f"{workload}: every copy runs the new version (ready {ready})")
+
+
+def check_lower_from_costs(api: Api, expect) -> None:
+    """Growth item 2: the Costs page names the apps that ask for much more than they use. Lowered from there it waits for
+    approval, then really happens; an app that doesn't get ready with less goes back to what it asked for."""
+    def report() -> tuple[dict[str, dict], str]:
+        costs = api.call("GET", "/cost-radar")
+        apps = {a["name"]: a for a in costs.get("apps") or [] if a["cluster_id"] == api.cluster_id and a["namespace"] == NS}
+        return apps, " ".join(t for n in costs.get("apps_notes") or [] if n["cluster_id"] == api.cluster_id for t in n["texts"])
+
+    def asks(name: str) -> dict:
+        return json.loads(kubectl("get", f"deployment/{name}", "-n", NS, "-o", "jsonpath={.spec.template.spec.containers[0].resources.requests}"))
+
+    apps, notes = {}, ""
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        apps, notes = report()
+        print(f"apps that ask for too much so far: {sorted(apps)} :: {notes}", flush=True)
+        if {"idle-app", "needs-it"} <= apps.keys() and "autoscaled" in notes:
+            break
+        time.sleep(5)
+    idle = apps.get("idle-app") or {}
+    expect(idle.get("asked") == {"cpu": 0.3, "memory": 400} and idle.get("lower_to") == {"cpu": 0.1, "memory": 128} and idle.get("measured_seconds", 0) >= 60
+           and idle.get("monthly_saving_usd", 0) > 0, f"an app that asks for much more than it uses is named with what is enough (is {idle})")
+    expect("autoscaled" not in apps and f"counts copies in percent of the request: {NS}/autoscaled" in notes, f"one whose autoscaler works with the request is left out, and that is said (is {notes})")
+    if not {"idle-app", "needs-it"} <= apps.keys():
+        return expect(False, f"both apps are named (are {sorted(apps)})")
+
+    action_ids = {}
+    for name in ("idle-app", "needs-it"):
+        res = api.call("POST", "/cost-radar/lower-request", body={"cluster_id": api.cluster_id, "namespace": NS, "kind": "Deployment", "name": name, "container": "web"})
+        expect(res.get("status") == "PENDING_APPROVAL", f"{name}: the lower request waits for approval (is {res})")
+        action_ids[name] = res["action_id"]
+    checked = {a["action_id"]: a for a in wait_for_dry_runs(api, set(action_ids.values())).values()}
+    for name, action_id in action_ids.items():
+        dry = (checked.get(action_id) or {}).get("dry_run") or {}
+        expect(dry.get("state") == "PASSED", f"{name}: Kubernetes would accept the change (is {dry.get('state')}: {dry.get('details')})")
+        expect(asks(name)["cpu"] == "300m", f"{name}: nothing changed before the approval (asks for {asks(name)})")
+        api.call("POST", f"/remediations/{action_id}/approve")
+    lowered = wait_for_status(api, action_ids["idle-app"], "COMPLETED", timeout=240)
+    print(f"idle-app: {lowered.get('status')} :: {lowered.get('verification_details')}", flush=True)
+    expect(lowered.get("status") == "COMPLETED" and asks("idle-app") == {"cpu": "100m", "memory": "128Mi"}, f"idle-app asks for less once approved (is {lowered.get('status')}, {asks('idle-app')})")
+    undone = wait_for_status(api, action_ids["needs-it"], "FAILED", timeout=240)
+    print(f"needs-it: {undone.get('status')} :: {undone.get('verification_details')}", flush=True)
+    ready = kubectl("get", "deployment/needs-it", "-n", NS, "-o", "jsonpath={.status.readyReplicas}")
+    expect(undone.get("status") == "FAILED" and undone.get("rolled_back") is True and asks("needs-it") == {"cpu": "300m"} and ready == "1",
+           f"an app that isn't ready with less asks for what it did before, and works (is {undone.get('status')}, rolled back {undone.get('rolled_back')}, {asks('needs-it')}, ready {ready})")
+    time.sleep(6)  # a few reports later
+    apps, _notes = report()
+    fix = (apps.get("needs-it") or {}).get("fix") or {}
+    expect("idle-app" not in apps and fix.get("status") == "FAILED" and fix.get("rolled_back") is True, f"the page names only the other one still, with how it ended (is {sorted(apps)}, {fix})")
 
 
 def check_failed_jobs_and_full_volume(api: Api, expect) -> None:
@@ -1187,6 +1261,7 @@ def main() -> int:
     check_new_version_crashes(api, expect)
     check_versions_that_never_start(api, expect, good_revisions)
     check_requests_no_node_has(api, expect)
+    check_lower_from_costs(api, expect)
     check_failed_jobs_and_full_volume(api, expect)
     check_services_without_pods(api, expect)
     check_routes_without_service(api, expect)

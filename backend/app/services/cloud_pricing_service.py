@@ -587,6 +587,7 @@ async def get_org_cost_radar_report_service(
 ) -> dict[str, Any]:
     """Computes the tenant-scoped Cost Radar report using live cloud pricing APIs (when enabled) with static fallback."""
     from app.core.rbac import scoped_query
+    from app.services.cheaper_requests import apps_to_lower
     from app.services.cost_radar import calculate_idle_cost_leaks
 
     clusters = scoped_query(db, ClusterDB, user).all()
@@ -599,4 +600,6 @@ async def get_org_cost_radar_report_service(
     )
     report["rate_catalog"] = rates
     report["last_refreshed_at"] = refreshed_at
+    # Part of the same idle cost, so it isn't added to the total.
+    report.update(apps_to_lower(db, clusters, rates))
     return report

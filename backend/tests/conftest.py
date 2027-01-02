@@ -96,6 +96,7 @@ def fresh_agent_scans():
     push_agent._LAST_JOBS.update(jobs=None, cron={}, often=set(), suspended=set())
     push_agent._JOB_DETAILS.clear()
     push_agent._USED.clear()
+    push_agent._APP_SETTINGS.update(at=None, apps=None, why="")
     push_agent._VOLUMES.update(usage={}, full=set(), classes={}, nodes={})
 
 

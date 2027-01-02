@@ -301,6 +301,8 @@ jobs:
           expect yes get nodes --subresource=stats
           expect yes list services --all-namespaces
           expect yes list ingresses.networking.k8s.io --all-namespaces
+          expect yes list horizontalpodautoscalers.autoscaling --all-namespaces
+          expect no patch horizontalpodautoscalers.autoscaling --all-namespaces
           # This cluster doesn't have the Gateway API and cert-manager yet, and `can-i` can't ask about a kind it doesn't know. The API server can.
           for kind in gateway.networking.k8s.io/httproutes gateway.networking.k8s.io/grpcroutes gateway.networking.k8s.io/gateways cert-manager.io/certificates; do
             got=$(printf '{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","spec":{"user":"%s","resourceAttributes":{"group":"%s","resource":"%s","verb":"list"}}}' "$SA" "${kind%/*}" "${kind#*/}" \
@@ -471,7 +473,7 @@ jobs:
 
           # 3. Start ZELQORA Outbound Agent with dynamic per-cluster token
           # Rollouts that never get ready (the crash-loop scenario) are undone after a minute instead of two.
-          UNREADY_AFTER_SECONDS=45 INIT_AFTER_SECONDS=60 SERVICE_AFTER_SECONDS=30 CERTIFICATE_RECHECK_SECONDS=5 DISK_USAGE_INTERVAL=5 USAGE_MEASURED_SECONDS=30 ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
+          UNREADY_AFTER_SECONDS=45 INIT_AFTER_SECONDS=60 SERVICE_AFTER_SECONDS=30 CERTIFICATE_RECHECK_SECONDS=5 DISK_USAGE_INTERVAL=5 USAGE_MEASURED_SECONDS=30 COST_MEASURED_SECONDS=60 ROLLOUT_VERIFY_TIMEOUT=60 ACTION_SIGNING_PUBLIC_KEYS="$AGENT_PUBLIC_KEY" CLUSTER_TOKEN="$AGENT_TOKEN" python -u agent.py --cluster="Live KinD Fleet" --cluster-id="$CLUSTER_ID" --url=http://127.0.0.1:8000/api/v1/telemetry/push --interval=2 > agent.log 2>&1 &
           AGENT_PID=$!
           
           # Wait for the agent's first report (the cluster then has nodes) instead of a fixed sleep.

@@ -613,6 +613,8 @@ export interface Fix {
   /** What it runs in the cluster; null once the cluster got the fix from Git instead. */
   proposed_command: string | null;
   reason: string | null;
+  /** A lower request proposed on the Costs page: nothing is broken. */
+  for_costs?: boolean;
   approved_by: string | null;
   approved_at: string | null;
   rolled_back: boolean;

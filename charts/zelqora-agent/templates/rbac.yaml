@@ -58,6 +58,10 @@ rules:
   - apiGroups: ["metrics.k8s.io"]
     resources: ["pods", "nodes"]
     verbs: ["get", "list"]
+  # Apps whose request shouldn't be lowered, because their autoscaler counts copies in percent of it
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list"]
   # Trivy Operator's results, when it is installed: vulnerability, configuration audit and compliance reports.
   # Read only; the agent never runs a scan or changes them.
   - apiGroups: ["aquasecurity.github.io"]

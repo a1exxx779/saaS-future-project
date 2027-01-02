@@ -124,6 +124,8 @@ class TelemetryPushPayload(BaseModel):
     deployments: Optional[List[Any]] = Field(default=None, max_length=500)
     # The current version of each StatefulSet and DaemonSet (agent 1.14.0+): app.services.workload_owner.
     workload_revisions: Optional[List[Any]] = Field(default=None, max_length=1000)
+    # The apps that ask for much more than they use (agent 1.29.0+): app.services.cheaper_requests.
+    cheaper_requests: Optional[Any] = None
     # Where the cluster's nodes run (agent 1.14.0+): app.services.cloud_provider.
     cloud_provider: Optional[str] = None
     # Set by the server, never taken from the agent: app.services.version_history.
@@ -587,7 +589,7 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
             )
             .order_by(IncidentDB.created_at.desc())
             .first()
-        )
+        ) if not act.cost_facts else None
         # Without the incident the fix was for, any failure of the target counts.
         family = failure_family(original.issue_type) if original is not None else None
         hit = next(
@@ -611,7 +613,7 @@ def _watch_for_regressions(db: Session, c_id: str, org_id: str, issues: list[dic
         )
         what = (
             "The rollback worked, but the version with the error was released again, by a person or a tool such as Argo CD"
-            if again else "Fixed, but the error came back"
+            if again else "The app asks for less, and has a problem since" if act.cost_facts else "Fixed, but the error came back"
         )
         note = f"{what}: {what_fails(status).lower()} {hit.get('pod_name')} shows {status} {minutes} min after the fix."
         regressed_values = {
@@ -1394,13 +1396,14 @@ def _acknowledge_remediation_db_sync(
     )
 
     open_incs = db.query(IncidentDB).filter(IncidentDB.cluster_id == c_id, IncidentDB.status == "ACTIVE").all()
+    for_costs = bool(act_rec and act_rec.cost_facts)  # no incident was the reason, and none is solved by it
     matched_incs = [
         inc
         for inc in open_incs
-        if same_workload(inc.pod_name, payload.pod_name, owner_of(inc), owner_of(act_rec))
+        if not for_costs and same_workload(inc.pod_name, payload.pod_name, owner_of(inc), owner_of(act_rec))
         and (not inc.namespace or not payload.namespace or inc.namespace == payload.namespace)
     ]
-    latest_inc = matched_incs[0] if matched_incs else (
+    latest_inc = matched_incs[0] if matched_incs else None if for_costs else (
         db.query(IncidentDB)
         .filter(IncidentDB.cluster_id == c_id, same_pod(payload.namespace, payload.pod_name))
         .order_by(IncidentDB.created_at.desc())

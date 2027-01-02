@@ -807,13 +807,13 @@ def _volume_plan(issue: dict, name: str, ns: str) -> dict[str, Any]:
     )
 
 
-def _amounts(facts: dict, group: str) -> dict[str, float]:
+def reported_amounts(facts: dict, group: str) -> dict[str, float]:
     """The figures of one group in the agent's report on a request that is too high: CPU in cores, memory in MiB."""
     given = facts.get(group) if isinstance(facts.get(group), dict) else {}
     return {r: float(given[r]) for r in ("cpu", "memory") if isinstance(given.get(r), (int, float)) and not isinstance(given[r], bool) and 0 <= given[r] < 1e9}
 
 
-def _amounts_text(amounts: dict[str, float]) -> str:
+def amounts_text(amounts: dict[str, float]) -> str:
     out = []
     if "cpu" in amounts:
         cpu = amounts["cpu"]
@@ -824,7 +824,7 @@ def _amounts_text(amounts: dict[str, float]) -> str:
     return " and ".join(out)
 
 
-def _time_text(seconds: Any) -> str:
+def time_text(seconds: Any) -> str:
     minutes = max(1, int(seconds // 60)) if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else 1
     count, unit = (minutes, "minute") if minutes < 120 else (minutes // 60, "hour")
     return f"{count} {unit}s" if count > 1 else unit
@@ -844,11 +844,11 @@ _NO_NUMBER = {
 def too_high_request(issue: dict) -> str:
     """What a waiting pod asks for and the most a node gives, when that is why it waits (agent 1.21.0+). Empty otherwise."""
     facts = _facts(issue, "requests")
-    asked, largest = _amounts(facts, "asked"), _amounts(facts, "largest_node")
+    asked, largest = reported_amounts(facts, "asked"), reported_amounts(facts, "largest_node")
     if not asked or asked.keys() != largest.keys():
         return ""
     nodes = "nodes it may run on have" if len(asked) > 1 else "node it may run on has"
-    return f"asks for {_amounts_text(asked)}, but the largest {nodes} {_amounts_text(largest)}"
+    return f"asks for {amounts_text(asked)}, but the largest {nodes} {amounts_text(largest)}"
 
 
 def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, undo: str) -> Optional[dict[str, Any]]:
@@ -857,22 +857,22 @@ def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, u
     if not too_high:
         return None
     facts = _facts(issue, "requests")
-    asked = _amounts(facts, "asked")
+    asked = reported_amounts(facts, "asked")
     why, container = facts.get("why"), facts.get("container")
-    lower, used = _amounts(facts, "lower_to"), _amounts(facts, "used")
+    lower, used = reported_amounts(facts, "lower_to"), reported_amounts(facts, "used")
     problem = f"Pod {issue.get('pod_name')} {too_high}. It can never start like this."
     safe = _safe_names(container, app, ns) and issue.get("owner_kind") in _WORKLOAD_KINDS
     known = safe and lower.keys() == asked.keys() and used.keys() == asked.keys() and all(lower[r] > 0 for r in lower)
     numbers = ",".join(f"{r}={round(v * 1000)}m" if r == "cpu" else f"{r}={round(v)}Mi" for r, v in lower.items())
     set_to = f"kubectl set resources {target} -c {container} --requests="
-    measured = f"in the last {_time_text(facts.get('measured_seconds'))} it used at most {_amounts_text(used)}"
-    as_copies = ", as its working copies do" if _amounts(facts, "copies_ask") == lower else ""
+    measured = f"in the last {time_text(facts.get('measured_seconds'))} it used at most {amounts_text(used)}"
+    as_copies = ", as its working copies do" if reported_amounts(facts, "copies_ask") == lower else ""
     in_source = "If a Helm chart or a Git repository sets the request, lower it there too."
     if known and why == "ok":
         return _plan(
             UNSCHEDULABLE,
             problem,
-            f"Lower what container '{container}' of {app} asks for to {_amounts_text(lower)}{as_copies}: {measured}. Its limits stay as they are. {in_source}",
+            f"Lower what container '{container}' of {app} asks for to {amounts_text(lower)}{as_copies}: {measured}. Its limits stay as they are. {in_source}",
             set_to + numbers,
             "lower_requests",
             needs_approval=True,
@@ -884,7 +884,7 @@ def _requests_plan(issue: dict, app: str, target: str, ns: str, describe: str, u
         fix = f"Add a larger node: {measured}, so a request low enough for these nodes would be too low for the app."
         command = describe
     elif known and why == "no_room":
-        fix = f"Add a node or free some room, and lower the request to {_amounts_text(lower)}: {measured}. That would be enough, but no node has that much free now. {in_source}"
+        fix = f"Add a node or free some room, and lower the request to {amounts_text(lower)}: {measured}. That would be enough, but no node has that much free now. {in_source}"
         command = set_to + numbers
     elif why == "measuring":
         fix = "ZELQORA is measuring what the app's working copies use, and says in a few minutes how low the request can be. To act now, lower it yourself or add a larger node."

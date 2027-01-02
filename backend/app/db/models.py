@@ -169,6 +169,9 @@ class RemediationActionDB(Base):
     # The size a volume is made ("15Gi"; agent 1.20.0+): what the approver saw, and signed. Migration 034.
     # A volume's new size ("15Gi"), or what a container asks for from now on ("web:cpu=100m,memory=256Mi"). Signed.
     target_size = Column(String, nullable=True)
+    # Only for a lower request proposed on the Costs page, where nothing is broken: what was measured and the estimated
+    # saving, as JSON (app.services.cheaper_requests). Migration 039.
+    cost_facts = Column(Text, nullable=True)
     # The pull request with this fix in the organization's repository (app.services.fix_pull_requests). `opened` is False
     # when only its branch could be pushed and the address is where somebody opens it. Migration 035.
     pull_request_url = Column(String, nullable=True)

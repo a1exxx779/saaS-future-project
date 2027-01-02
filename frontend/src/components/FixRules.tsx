@@ -50,7 +50,7 @@ const ACTIONS = [
   { value: 'clear_finalizers', note: 'For a pod that hangs while it is being deleted.' },
   { value: 'rerun_job', note: 'For a job that failed. Always waits for approval: some jobs must not run twice.' },
   { value: 'grow_volume', note: 'For a volume that is almost full. Always waits for approval: it can’t be made smaller again.' },
-  { value: 'lower_requests', note: 'For an app that asks for more than any node has. Waits for approval when ZELQORA proposes it.' },
+  { value: 'lower_requests', note: 'For an app that asks for more than any node has, or for much more than it uses (Costs page). Waits for approval when ZELQORA proposes it, and always when it is about costs.' },
   { value: 'coredns_reload', note: 'Affects name lookups in the whole cluster. Off by default.' },
   { value: 'scale_replicas', note: 'Only as a step of a runbook. Off by default.' },
 ];

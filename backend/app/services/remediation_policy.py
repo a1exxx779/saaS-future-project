@@ -428,6 +428,7 @@ def _decided_already(
         RemediationActionDB.namespace == namespace,
         RemediationActionDB.action_type == action,
         RemediationActionDB.status.in_(_DECIDED),
+        RemediationActionDB.cost_facts.is_(None),  # a decision about costs says nothing about an app that fails
         RemediationActionDB.queued_at >= since.replace(microsecond=0),
     ).order_by(RemediationActionDB.queued_at.desc())
     if runbook is not None:
@@ -600,6 +601,7 @@ def evaluate_and_queue_remediation(
     target_size: Optional[str] = None,
     planned_command: Optional[str] = None,
     instead_of: Optional[str] = None,
+    cost_facts: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Evaluates per-cluster policy and queues either PENDING (auto) or PENDING_APPROVAL (approve).
 
@@ -627,6 +629,9 @@ def evaluate_and_queue_remediation(
     `runbook` ({"id", "name", "version", "steps"}, steps already normalized) queues a runbook run (action_type
     "runbook", app.services.runbooks): it acts on the workload, and each of its change steps must be allowed. `instead_of` is
     the built-in fix that ZELQORA proposes it in place of.
+
+    `cost_facts` marks a fix for an app that works, proposed to lower costs (app.services.cheaper_requests): it always waits
+    for approval, also when a person proposed it and the cluster's mode is "auto".
     """
     ai_cfg = _resolve_ai_config(org_id)
     if respect_ai_toggle and not (ai_cfg.get("enabled") and ai_cfg.get("auto_heal", True)):
@@ -674,7 +679,7 @@ def evaluate_and_queue_remediation(
         mode = "approve"
     if needs_approval and initiated_by == "ai" and mode == "auto":
         mode = "approve"
-    if canonical_action in ALWAYS_APPROVED_ACTIONS and mode == "auto":
+    if (cost_facts or canonical_action in ALWAYS_APPROVED_ACTIONS) and mode == "auto":
         mode = "approve"
     if canonical_action in _SIZED_ACTIONS and not target_size:
         what = "how big this volume should be" if canonical_action == "grow_volume" else "how much this app needs"
@@ -798,6 +803,7 @@ def evaluate_and_queue_remediation(
         rollback_to=rollback_to if runbook is None else None,
         rollback_change=json.dumps(rollback_change) if rollback_change and runbook is None else None,
         target_size=target_size if canonical_action in _SIZED_ACTIONS else None,
+        cost_facts=json.dumps(cost_facts) if cost_facts else None,
         queued_at=now_iso,
     )
     remember_owner(new_act, owner)
