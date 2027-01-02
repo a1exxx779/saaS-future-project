@@ -13,7 +13,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.cluster_access import allowed_clusters, limit_session
+from app.core.cluster_access import allowed_clusters, limit_session, only_operates, stored_limit
 from app.core.observability import metrics_registry
 from app.core.redis_breaker import redis_failed, redis_usable
 from app.core.secret_policy import is_dev_environment
@@ -135,6 +135,7 @@ def _user_response(user: UserDB) -> UserResponse:
         created_at=user.created_at or "",
         mfa_enabled=bool(getattr(user, "mfa_enabled", False)),
         limited_to_clusters=allowed_clusters(user) is not None,
+        operator_clusters=only_operates(user),
         can_invite_organizations=is_server_operator(user),
     )
 
@@ -916,7 +917,7 @@ def create_org_invite(
         target=inv.email or "any-email",
         result="SUCCESS",
         ip_address=get_client_ip(request),
-        details=f"role={role_clean}, clusters={limit_text(cluster_ids)}, invite_id={inv.id}" + (f", {INVITE_EMAILED}" if emailed else ""),
+        details=f"role={role_clean}, clusters={limit_text(stored_limit(cluster_ids))}, invite_id={inv.id}" + (f", {INVITE_EMAILED}" if emailed else ""),
     )
     return {
         "invite_id": inv.id,

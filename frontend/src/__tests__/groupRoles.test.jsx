@@ -52,15 +52,15 @@ describe('the groups card', () => {
     const select = await open();
     fireEvent.change(select, { target: { value: 'operator' } });
     expect(screen.getByText('Checking whose role this changes…')).toBeTruthy();
-    expect(await screen.findByText('This changes the role of 7 people:')).toBeTruthy();
+    expect(await screen.findByText('This changes what 7 people may do:')).toBeTruthy();
     expect(screen.getByText('ana@acme.io: Viewer to Operator')).toBeTruthy();
     expect(screen.getByText('and 5 more')).toBeTruthy();
     expect(sent()).toEqual([['/api/v1/org/groups/group-1/role', { role: 'operator', preview: true }]]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Give the role Operator' }));
-    await waitFor(() => expect(toast).toHaveBeenCalledWith('Platform now gives the role Operator. 7 people got another role.', 'success'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Platform now gives the role Operator. It changed what 7 people may do.', 'success'));
     expect(sent()[1][1]).toEqual({ role: 'operator', preview: false });
-    await waitFor(() => expect(screen.queryByText(/This changes the role/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/This changes what/)).toBeNull());
     expect(select.value).toBe('operator');
     await waitFor(() => expect(document.activeElement).toBe(select));
   });
@@ -83,7 +83,7 @@ describe('the groups card', () => {
     put = () => answer(change({ role: 'viewer', changed: 1, changes: [{ user_id: 'u-me', email: 'me@acme.io', from: 'admin', to: 'viewer' }] }));
     fireEvent.change(select, { target: { value: 'viewer' } });
     expect(await screen.findByText('me@acme.io (you): Admin to Viewer')).toBeTruthy();
-    expect(screen.getByText('This changes the role of 1 person:')).toBeTruthy();
+    expect(screen.getByText('This changes what 1 person may do:')).toBeTruthy();
     expect(screen.getByText(/You would no longer be an admin/)).toBeTruthy();
     expect(screen.queryByText(/then decides who is an admin here/)).toBeNull();
   });
@@ -92,7 +92,7 @@ describe('the groups card', () => {
     await open();
     put = () => answer(change({ id: 'group-2', role: null, released: 1 }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Role of the group Admins' }), { target: { value: '' } });
-    expect(await screen.findByText(/1 person will keep the role they have/)).toBeTruthy();
+    expect(await screen.findByText(/1 person will keep the role and clusters they have/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Take the role off' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Admins no longer gives a role.', 'success'));
     expect(sent()[1][1]).toEqual({ role: null, preview: false });
@@ -119,7 +119,7 @@ describe('the groups card', () => {
     fireEvent.change(select, { target: { value: 'operator' } });
     await act(async () => waiting.operator(2));
     await act(async () => waiting.viewer(9));
-    expect(screen.getByText('This changes the role of 2 people:')).toBeTruthy();
+    expect(screen.getByText('This changes what 2 people may do:')).toBeTruthy();
     expect(screen.queryByText(/9 people/)).toBeNull();
   });
 
@@ -182,8 +182,8 @@ describe('a role that comes from a group', () => {
   });
 
   it('has names in the audit log', () => {
-    for (const action of ['SCIM_GROUP_CREATE', 'SCIM_GROUP_UPDATE', 'SCIM_GROUP_DELETE', 'ORG_GROUP_ROLE_SET', 'ORG_GROUP_REMOVE', 'GROUP_ROLE_CHANGE']) {
-      expect(actionName(action)).toMatch(/[Gg]roup/);
+    for (const action of ['TEAM_CREATE', 'TEAM_UPDATE', 'TEAM_DELETE', 'SCIM_GROUP_CREATE', 'SCIM_GROUP_UPDATE', 'SCIM_GROUP_DELETE', 'ORG_GROUP_ROLE_SET', 'ORG_GROUP_REMOVE', 'GROUP_ROLE_CHANGE']) {
+      expect(actionName(action)).toMatch(/[Gg]roup|Team/);
       expect(actionName(action)).not.toContain('_');
     }
   });

@@ -500,7 +500,8 @@ def test_the_migration_adds_and_removes_groups_and_keeps_roles(tmp_path, monkeyp
         assert conn.execute(sa.text("SELECT role, role_from_group FROM users WHERE id = 'u1'")).one() == ("admin", 0)
         insp = sa.inspect(conn)
         for model in (ScimGroupDB, ScimGroupMemberDB):
-            assert {c["name"] for c in insp.get_columns(model.__tablename__)} == {c.name for c in model.__table__.columns}
+            later = {"cluster_ids_json"} if model is ScimGroupDB else set()  # migration 041
+            assert {c["name"] for c in insp.get_columns(model.__tablename__)} == {c.name for c in model.__table__.columns} - later
     command.downgrade(cfg, "037_git_repositories")
     with engine.begin() as conn:
         assert not sa.inspect(conn).has_table("scim_groups") and "role_from_group" not in {c["name"] for c in sa.inspect(conn).get_columns("users")}

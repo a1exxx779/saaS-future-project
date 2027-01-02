@@ -142,6 +142,8 @@ class UserResponse(BaseModel):
     created_at: Optional[str] = None
     mfa_enabled: bool = False
     limited_to_clusters: bool = False  # an admin chose which clusters they see; every list holds only those
+    # The only clusters an operator may change, when they see others too. None: all they see, as far as their role goes.
+    operator_clusters: Optional[list[str]] = None
     can_invite_organizations: bool = False  # runs this server (OPERATOR_EMAILS), so may invite new customers
 
     @field_validator("created_at", mode="before")

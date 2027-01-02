@@ -43,6 +43,8 @@ export interface UserResponse {
   created_at?: string | null;
   /** An admin chose which clusters they see. */
   limited_to_clusters?: boolean;
+  /** The only clusters an operator may change, when they see others too. */
+  operator_clusters?: string[] | null;
   /** Runs this server, so may invite new customers. */
   can_invite_organizations?: boolean;
 }
@@ -485,6 +487,20 @@ export interface IdpGroup {
   members: number;
   /** What an admin here lets its members do; null: the group decides nothing. */
   role: 'viewer' | 'operator' | 'admin' | null;
+  /** The clusters that role is for. */
+  all_clusters?: boolean;
+  cluster_ids?: string[];
+  updated_at: string;
+}
+
+/** A team an admin made here: `GET /api/v1/org/teams`. */
+export interface Team {
+  id: string;
+  name: string;
+  role: 'viewer' | 'operator' | 'admin';
+  all_clusters: boolean;
+  cluster_ids: string[];
+  member_ids: string[];
   updated_at: string;
 }
 
@@ -495,15 +511,28 @@ export interface OrgGroups {
   groups: IdpGroup[];
 }
 
-/** `PUT /api/v1/org/groups/{id}/role`: whose role it changed, or would change with `preview`. */
-export interface GroupRoleChange {
-  id: string;
+export interface ClusterAccessView {
+  all_clusters: boolean;
+  cluster_ids: string[];
+  operator_cluster_ids: string[] | null;
+}
+
+/** The answer to changing a team or what a group gives: whose access it changed, or would change with `preview`. */
+export interface AccessChange {
+  id: string | null;
   role: 'viewer' | 'operator' | 'admin' | null;
   changed: number;
-  /** How many keep their role, which is changed by hand from now on. */
+  /** How many keep what they have, which is changed by hand from now on. */
   released: number;
   /** The first few of them, whoever asked in front. */
-  changes: { user_id: string; email: string; from: 'viewer' | 'operator' | 'admin'; to: 'viewer' | 'operator' | 'admin' }[];
+  changes: {
+    user_id: string;
+    email: string;
+    from: 'viewer' | 'operator' | 'admin';
+    to: 'viewer' | 'operator' | 'admin';
+    clusters_from?: ClusterAccessView;
+    clusters_to?: ClusterAccessView;
+  }[];
 }
 
 export interface AgentUpdate {

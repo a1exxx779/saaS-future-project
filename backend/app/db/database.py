@@ -158,6 +158,9 @@ def init_db():
         if "cluster_ids_json" not in user_cols:  # migration 040
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN cluster_ids_json TEXT"))
+        if "team_access_json" not in user_cols:  # migration 041
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN team_access_json TEXT"))
         if "session_version" not in user_cols:  # migration 028
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))
@@ -181,6 +184,10 @@ def init_db():
         if "cluster_ids_json" not in {c["name"] for c in inspector.get_columns("org_invites")}:  # migration 040
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE org_invites ADD COLUMN cluster_ids_json TEXT"))
+    if inspector.has_table("scim_groups"):
+        if "cluster_ids_json" not in {c["name"] for c in inspector.get_columns("scim_groups")}:  # migration 041
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE scim_groups ADD COLUMN cluster_ids_json TEXT"))
     for table in ("incidents", "remediation_actions"):  # migration 030
         if inspector.has_table(table):
             missing_owner = {"owner_kind", "owner_name"} - {c["name"] for c in inspector.get_columns(table)}
@@ -231,7 +238,7 @@ def _ensure_dev_organizations() -> None:
 
     from sqlalchemy import inspect
 
-    from app.db.models import OrganizationDB, PendingSignupDB, ScimTokenDB
+    from app.db.models import OrganizationDB, PendingSignupDB, ScimTokenDB, TeamDB, TeamMemberDB
     from app.services.organizations import SYSTEM_ORGANIZATIONS
 
     inspector = inspect(engine)
@@ -240,6 +247,8 @@ def _ensure_dev_organizations() -> None:
     OrganizationDB.__table__.create(bind=engine, checkfirst=True)
     ScimTokenDB.__table__.create(bind=engine, checkfirst=True)  # migration 026
     PendingSignupDB.__table__.create(bind=engine, checkfirst=True)  # migration 027
+    for team_table in (TeamDB.__table__, TeamMemberDB.__table__):  # migration 041
+        team_table.create(bind=engine, checkfirst=True)
     has_plan = "plan" in {c["name"] for c in inspect(engine).get_columns("organizations")}
     with engine.begin() as conn:
         if not has_plan:  # migration 025

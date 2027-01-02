@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user, require_current_user
 from app.api.telemetry_routes import broadcaster
+from app.core.cluster_access import act_as_operator
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.rbac import ROLE_LEVELS, scoped_query
 from app.core.replay_guard import claim_once
@@ -310,6 +311,7 @@ def resolve_integration_principal(
     user_role = (getattr(user, "role", None) or "viewer").lower()
     if ROLE_LEVELS.get(user_role, 0) < ROLE_LEVELS["operator"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requires 'operator' role or higher.")
+    act_as_operator(db, user)
     return user
 
 

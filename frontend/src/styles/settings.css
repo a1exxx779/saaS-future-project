@@ -255,22 +255,36 @@
 }
 
 .zq-group-role p,
-.zq-group-role ul {
+.zq-group-role ul,
+.zq-access-form [role='status'] p,
+.zq-access-form [role='status'] ul {
   margin: 0;
   font-size: var(--text-sm);
 }
 
-.zq-group-role ul {
+.zq-group-role ul,
+.zq-access-form [role='status'] ul {
   padding-left: 18px;
 }
 
-.zq-group-role [role='status'] {
+.zq-access-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.zq-group-role [role='status'],
+.zq-access-form [role='status'] {
   display: grid;
   gap: 6px;
   overflow-wrap: anywhere;
 }
 
-.zq-group-role [role='status']:empty {
+.zq-group-role [role='status']:empty,
+.zq-access-form [role='status']:empty {
   display: none;
 }
 

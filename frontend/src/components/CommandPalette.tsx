@@ -29,7 +29,7 @@ interface CommandGroup {
 }
 
 export interface CommandPaletteProps {
-  user: Pick<UserResponse, 'role' | 'can_invite_organizations' | 'limited_to_clusters'> | null;
+  user: Pick<UserResponse, 'role' | 'can_invite_organizations' | 'limited_to_clusters' | 'operator_clusters'> | null;
   clusters: FleetCluster[];
   onClose: () => void;
   onOpenPage: (page: TabId) => void;

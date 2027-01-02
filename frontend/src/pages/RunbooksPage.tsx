@@ -13,7 +13,7 @@ import type { FleetCluster } from '../hooks/useClusters';
 import { useLocalTable } from '../hooks/useLocalTable';
 import type { TriggerToast } from '../hooks/useToast';
 import { messageOf } from '../utils/incidents';
-import { hasRole } from '../utils/roles';
+import { canOperate, hasRole } from '../utils/roles';
 import { DEFAULT_LIMITS } from '../utils/runbooks';
 import type { ReadyMadeRunbook, Runbook, RunbookList } from '../utils/runbooks';
 import type { SortValue } from '../utils/sortRows';
@@ -111,7 +111,7 @@ export default function RunbooksPage({ clusters = NONE, user = null, triggerToas
         ].filter(Boolean).join(' ')}
         empty={`No runbooks yet.${canEdit && !editing ? howToStart : ''}`}
         above={open && (open.form === 'run' ? (
-          <RunbookRunForm key={`run ${open.runbook.id}`} runbook={open.runbook} clusters={clusters} onClose={close} triggerToast={triggerToast} />
+          <RunbookRunForm key={`run ${open.runbook.id}`} runbook={open.runbook} clusters={clusters.filter((c) => canOperate(user, c.cluster_id))} onClose={close} triggerToast={triggerToast} />
         ) : (
           <RunbookEditor
             key={open.form === 'new' ? 'new' : `edit ${open.runbook.id}`} runbook={open.form === 'new' ? null : open.runbook}

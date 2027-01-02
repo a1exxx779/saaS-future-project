@@ -245,7 +245,7 @@ export default function App() {
     ),
     audit: <AuditPage user={user} triggerToast={triggerToast} />,
     organization: <PeoplePage user={user} clusters={clusters} triggerToast={triggerToast} />,
-    'sign-in': <SignInPage user={user} triggerToast={triggerToast} />,
+    'sign-in': <SignInPage user={user} clusters={clusters} triggerToast={triggerToast} />,
     ai: <AiPage user={user} triggerToast={triggerToast} />,
     plan: <PlanPage user={user} />,
     data: (

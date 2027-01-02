@@ -78,7 +78,7 @@ def update_cloud_pricing_config(
 @router.post("/cost-radar/pricing/refresh")
 async def refresh_live_cloud_pricing(
     db: Session = Depends(get_db),
-    user: UserDB = Depends(require_role("operator")),
+    user: UserDB = Depends(require_role("operator", every_cluster=True)),  # the report is about every cluster they see
 ):
     """Forces an immediate live cloud pricing refresh and returns the updated Cost Radar report."""
     return await get_org_cost_radar_report_service(db, user, force_refresh=True)
