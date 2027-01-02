@@ -124,7 +124,7 @@ describe('Remove all clusters', () => {
 
   it.each([['admin', 1], ['operator', 0], ['viewer', 0]])('is there for an admin only (%s)', (role, times) => {
     apiFetch.mockImplementation(() => json({}));
-    render(<DataPage user={{ email: 'a@acme.test', role }} clusterCount={2} onRemoveAllClusters={vi.fn()} />);
+    render(<DataPage user={{ email: 'a@acme.test', role }} clusters={[{ cluster_id: 'c-1', name: 'a' }, { cluster_id: 'c-2', name: 'b' }]} onRemoveAllClusters={vi.fn()} />);
     expect(screen.queryAllByRole('button', { name: 'Remove all (2)' })).toHaveLength(times);
   });
 });

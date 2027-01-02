@@ -121,6 +121,10 @@ def list_org_incidents(
     ]
 
 
+def count_org_incidents(db: Session, user: UserDB, filters: IncidentFilters = IncidentFilters()) -> int:
+    return _filtered(db, user, filters).count()
+
+
 def summarize_org_incidents(db: Session, user: UserDB, filters: IncidentFilters = IncidentFilters()) -> dict[str, Any]:
     """How many open and resolved incidents the other filters leave, and what the organization's incidents can be
     filtered by."""

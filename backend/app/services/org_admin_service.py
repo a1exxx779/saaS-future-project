@@ -130,6 +130,11 @@ def active_admin_ids(db: Session, org_id: str, *, lock_rows: bool = False) -> se
     return {r.id for r in rows if r.is_active is not False}
 
 
+def active_admin_emails(db: Session, org_id: str) -> set[str]:
+    rows = db.query(UserDB.email).filter(UserDB.org_id == org_id, UserDB.role == "admin", UserDB.is_active.isnot(False))
+    return {email.lower() for (email,) in rows}
+
+
 def refuse_losing_last_admin(db: Session, member: UserDB, detail: str) -> None:
     """Refuses (400) when `member`, about to be suspended, demoted or removed, is the only active admin left."""
     if (member.role or "").lower() == "admin" and member.is_active is not False:

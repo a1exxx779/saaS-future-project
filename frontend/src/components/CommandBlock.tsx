@@ -1,4 +1,5 @@
 import { CopyButton } from './CopyValue';
+import '../styles/command.css';
 
 export interface CommandBlockProps {
   /** What is copied, for a screen reader: "the install command". */

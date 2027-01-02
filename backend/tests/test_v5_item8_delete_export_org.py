@@ -18,6 +18,7 @@ from app.db.audit_guard import KEPT_ORG_IDS, audit_append_only_guards_installed
 from app.db.database import Base, SessionLocal, engine
 from app.db.models import (
     AlertDestinationDB,
+    ApiKeyDB,
     AuditChainCheckpointDB,
     AuditExportDB,
     AuditLogDB,
@@ -94,6 +95,7 @@ def _fill(org_id: str, user_id: str) -> str:
                 PendingSignupDB(id=f"s-{mark}", email=f"new-{mark}@x.io", hashed_password=SECRET, invite_id=f"v-{mark}", token_hash=f"{SECRET}-{mark}", expires_at=later),
                 GitRepositoryDB(id=f"g-{mark}", org_id=org_id, url="https://github.com/acme/fleet", token_enc=SECRET),
                 ScimTokenDB(id=f"sc-{mark}", org_id=org_id, token_hash=f"{SECRET}-{mark}", token_hint="1234"),
+                ApiKeyDB(id=f"k-{mark}", org_id=org_id, name="Board", key_hash=f"{SECRET}-{mark}", key_hint="1234", expires_at=later),
                 ScimGroupDB(id=f"sg-{mark}", org_id=org_id, name="Platform", name_key="platform", role="operator"),
                 TeamDB(id=f"te-{mark}", org_id=org_id, name="Payments", name_key="payments", role="viewer"),
                 IntegrationConfigDB(id=f"n-{mark}", org_id=org_id, provider="slack", name="in", token_hash=f"{SECRET}-{mark}"),

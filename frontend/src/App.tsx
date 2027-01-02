@@ -251,7 +251,7 @@ export default function App() {
     data: (
       <DataPage
         user={user}
-        clusterCount={clusters.length}
+        clusters={clusters}
         onRemoveAllClusters={handleDeleteAllClusters}
         onImported={fetchClusters}
         onDeleted={session.organizationDeleted}

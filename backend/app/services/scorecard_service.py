@@ -361,6 +361,22 @@ def build_incident_postmortem_markdown(
 MAX_FIXES_SHOWN = 20
 
 
+def fixes_of_incident(db: Session, inc: IncidentDB) -> list[RemediationActionDB]:
+    """The fixes that belong to an incident the caller may see, the newest first."""
+    ns = inc.namespace or "default"
+    start, end = incident_window(db, inc)
+    queued = RemediationActionDB.queued_at
+    rows = db.query(RemediationActionDB).filter(
+        RemediationActionDB.cluster_id == inc.cluster_id,
+        RemediationActionDB.cost_facts.is_(None),
+        or_(RemediationActionDB.namespace == ns, RemediationActionDB.namespace.is_(None)) if ns == "default" else RemediationActionDB.namespace == ns,
+        *([queued >= start] if start else []),
+        *([queued < end] if end else []),
+    )
+    # A fix of a Deployment replaces all its pods but is recorded for one of them: it belongs to the others' incidents too.
+    return [a for a in rows.order_by(queued.desc()) if same_target(a.action_type, a.pod_name, inc.pod_name, owner_of(a), owner_of(inc))]
+
+
 def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> dict[str, Any]:
     """Returns full incident details with chronological timeline events, fixes and postmortem Markdown."""
     inc = scoped_query(db, IncidentDB, user).filter(IncidentDB.id == incident_id).first()
@@ -370,11 +386,6 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
     # The pod's events and fixes in the incident's namespace: the same pod name elsewhere is another workload.
     ns = inc.namespace or "default"
     event_ns = or_(IncidentEventDB.namespace == ns, IncidentEventDB.namespace.is_(None)) if ns == "default" else IncidentEventDB.namespace == ns
-    action_ns = (
-        or_(RemediationActionDB.namespace == ns, RemediationActionDB.namespace.is_(None))
-        if ns == "default"
-        else RemediationActionDB.namespace == ns
-    )
     # And only around this incident: a StatefulSet's pod keeps its name, so an earlier incident's approvals, fixes and
     # owner are not this one's.
     start, end = incident_window(db, inc)
@@ -382,14 +393,7 @@ def get_incident_detail_service(db: Session, incident_id: str, user: UserDB) -> 
     def within(column: Any) -> Any:
         return and_(true(), *([column >= start] if start else []), *([column < end] if end else []))
 
-    # A fix of a Deployment replaces all its pods but is recorded for one of them: it belongs to the others' incidents too.
-    actions = [
-        act
-        for act in db.query(RemediationActionDB)
-        .filter(RemediationActionDB.cluster_id == inc.cluster_id, RemediationActionDB.cost_facts.is_(None), action_ns, within(RemediationActionDB.queued_at))
-        .order_by(RemediationActionDB.queued_at.desc())
-        if same_target(act.action_type, act.pod_name, inc.pod_name, owner_of(act), owner_of(inc))
-    ]
+    actions = fixes_of_incident(db, inc)
     fixed_pods = {act.pod_name for act in actions}
     # A change (a new image, revision or ConfigMap) is recorded for the workload, not for each of its pods.
     workloads = {name for name in (inc.owner_name, base_workload_name(inc.pod_name) if inc.pod_name else None) if name}

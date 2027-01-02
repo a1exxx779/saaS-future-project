@@ -9,6 +9,7 @@ These are baseline engineering requirements. Apply controls proportionally to th
 - Test cross-tenant access attempts, including object identifiers, nested resources, exports, background jobs, caches, and search.
 - A member can be limited to some clusters of their organization. Enforce it like tenancy, and test a limited member on every new route, cache, export, live update and background answer (`agents/PROJECT_CONTEXT.md`, Tenant isolation).
 - A role holds for some clusters only when it comes from a team: an operator can be a viewer elsewhere. A route that changes something must ask `require_role("operator")`, which hides the other clusters; a check of `user.role` alone is not enough.
+- An organization's API keys only read, and only `/api/public/v1`. Never let a key approve, start or change anything, and never accept one on another route.
 - Avoid leaking tenant existence or sensitive metadata through errors, timing, logs, or analytics.
 
 ## Customer cluster access (ZELQORA)

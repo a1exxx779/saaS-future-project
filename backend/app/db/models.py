@@ -422,6 +422,24 @@ class ScimTokenDB(Base):
     last_used_at = Column(UTCDateTime, nullable=True)
 
 
+class ApiKeyDB(Base):
+    """A key for an organization's own scripts (app.services.api_keys): it reads the public API and changes nothing. The key
+    itself is shown once."""
+
+    __tablename__ = "api_keys"
+
+    id = Column(String, primary_key=True, default=lambda: gen_uuid("key"))
+    org_id = Column(String, ForeignKey("organizations.id", name="fk_api_keys_org_id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    key_hash = Column(String, nullable=False, unique=True, index=True)
+    key_hint = Column(String, nullable=False)  # its last 4 characters, to tell two apart
+    cluster_ids_json = Column(Text, nullable=True)  # JSON list: the clusters it may read. NULL: all
+    created_by = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=utc_now, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False)
+    last_used_at = Column(UTCDateTime, nullable=True)
+
+
 class ScimGroupDB(Base):
     """A group of the organization's identity provider, sent through SCIM (app.services.scim_groups)."""
 

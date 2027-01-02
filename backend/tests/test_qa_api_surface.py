@@ -81,6 +81,7 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/password/reset"): "checks the token of the emailed link itself",
     ("POST", "/api/v1/auth/refresh"): "checks the refresh token itself",
     ("POST", "/api/v1/auth/logout"): "revokes the token it is given, if any",
+    ("GET", "/api/public/v1/openapi.json"): "the description of the public API; its other addresses need an API key",
     ("GET", "/api/v1/auth/options"): "sign-in page options",
     ("GET", "/api/v1/auth/oidc/providers"): "sign-in page options",
     ("POST", "/api/v1/auth/oidc/start"): "SSO sign-in",

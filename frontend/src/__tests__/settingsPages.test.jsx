@@ -93,7 +93,7 @@ describe('who is offered which settings', () => {
 
   it('Your data has the rest for an admin only', () => {
     apiFetch.mockImplementation(() => answer({}, 503));
-    render(<DataPage user={person('operator')} clusterCount={2} onRemoveAllClusters={vi.fn()} />);
+    render(<DataPage user={person('operator')} clusters={[{ cluster_id: 'c-1', name: 'a' }]} onRemoveAllClusters={vi.fn()} />);
     expect(screen.getByText(/Only an admin of your organization can download it, bring it back or delete it/)).toBeInTheDocument();
     expect(screen.getByText(/CPU and memory history older than 7 days/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
@@ -109,6 +109,7 @@ describe('every setting says who may change it', () => {
     ['Your account', <MemoryRouter key="m"><SettingsPage user={ADMIN} /></MemoryRouter>, 2],
     ['This server', <ServerPage key="v" user={RUNS_THE_SERVER} />, 2],
     ['People', <PeoplePage key="p" user={ADMIN} />, 2],
+    ['Your data', <DataPage key="d" user={ADMIN} />, 1],
     ['Alerts', <AlertsPage key="l" user={ADMIN} clusters={[]} alertPersona="none" setAlertPersona={vi.fn()} handleSoundTest={vi.fn()} />, 2],
   ])('%s', async (_page, page, settings) => {
     serve();

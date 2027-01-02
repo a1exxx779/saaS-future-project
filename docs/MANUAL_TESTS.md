@@ -74,6 +74,7 @@ A short round, about half an hour: C1, F1, F2, D2, A2 and O1.
 | [A7](#a7-delete-an-organization) Delete an organization | partly | not yet |
 | [A8](#a8-only-some-clusters) Only some clusters | partly | not yet |
 | [A9](#a9-a-team) A team | partly | not yet |
+| [A10](#a10-an-api-key) An API key | partly | not yet |
 | **Signing in with Okta** | | |
 | [S1](#s1-sign-in-through-okta) Sign in through Okta | partly | not yet |
 | [S2](#s2-okta-adds-an-account) Okta adds an account | partly | not yet |
@@ -1292,6 +1293,32 @@ Needs the two clusters and the person of A8. Do this before A7 too.
 - After step 5: they are a Viewer, and still see both clusters.
 - After step 6, you can choose their role and clusters again. Under **Audit log** you find the teams, and each change of what the person may do.
 
+### A10. An API key
+
+Needs the demo cluster and one more, and a terminal (the Codespace's is fine).
+
+**Do**
+
+1. Under **Settings**, **Your data**, press **New key** under **API keys**. Name it `Test`, choose **30 days**, untick all clusters and tick only the demo cluster. Press **Create the key**.
+2. Copy the key. In the terminal, type `read -s KEY`, press Enter, paste the key and press Enter again. Nothing appears while you paste: that keeps it off the screen. Don't put the key in a screenshot.
+3. Run these:
+
+   ```bash
+   curl -H "Authorization: Bearer $KEY" https://zelqora.dev/api/public/v1/clusters
+   curl -H "Authorization: Bearer $KEY" https://zelqora.dev/api/public/v1/incidents
+   curl -H "Authorization: Bearer $KEY" https://zelqora.dev/api/v1/clusters
+   ```
+
+4. Reload the page, and look at the key in the list.
+5. Press **Withdraw** beside it, then **Confirm withdraw**. Run the first command again.
+
+**You should see**
+
+- After step 3: the first answer has only the demo cluster, with `"demo": true`. The second has only that cluster's incidents. The third is refused: a key opens only the public addresses.
+- After step 4: the key itself is gone, and only its last four characters are left. **Last used** has a time.
+- After step 5: the answer asks for a valid API key.
+- Under **Audit log**: the key created, used and withdrawn.
+
 ## Signing in with Okta
 
 Okta is a service companies use to manage who works there and what they may open. These tests use a free Okta account for trying things out. Do them in order: each one builds on the one before. About an hour for all four.
@@ -1706,6 +1733,7 @@ Cluster (for example minikube in Codespaces):
 - [ ] A7 Delete an organization
 - [ ] A8 Only some clusters
 - [ ] A9 A team
+- [ ] A10 An API key
 
 **Signing in with Okta**
 - [ ] S1 Sign in through Okta

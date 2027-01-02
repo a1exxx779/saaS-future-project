@@ -313,6 +313,20 @@ export const FAQ_DATA: FaqEntry[] = [
     ],
   },
   {
+    id: 'api-keys',
+    category: 'accounts',
+    question: 'Can our own scripts and dashboards read ZELQORA?',
+    tags: ['api', 'key', 'keys', 'token', 'script', 'automation', 'dashboard', 'grafana', 'curl', 'openapi', 'rest', 'integration'],
+    answer: 'Yes, with an API key. An admin makes one under **Settings**, **Your data**.',
+    bulletPoints: [
+      '**What it reads:** your clusters, incidents, fixes and costs, for all clusters or the ones you choose.',
+      '**It only reads:** a key can’t approve or start a fix, or change a setting. A person decides that.',
+      '**It ends:** after a year at most, and you can withdraw it at any time. It is shown once; ZELQORA keeps only a hash of it.',
+      '**How to use it:** the card with the keys has an example to copy and the list of addresses. Each key may ask 120 times a minute.',
+      'The audit log says who made or withdrew a key, and from which addresses it was used.',
+    ],
+  },
+  {
     id: 'password-help',
     category: 'accounts',
     question: 'How do I change or reset my password?',
