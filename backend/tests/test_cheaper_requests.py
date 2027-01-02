@@ -647,17 +647,28 @@ def test_it_goes_to_git_with_its_own_reason(git):
 
 @pytest.mark.parametrize("fails", [False, True])
 def test_it_ends_when_the_change_runs(git, fails):
+    # The crash gets a fix of its own, so this one is told apart by its id.
+    action_id, crash = git.fix().id, oom(pod="web-5f9f8b6c5d-ccccc", deployment_revision="8")
+
+    def ours(**values):
+        with SessionLocal() as db:
+            if values:
+                db.query(RemediationActionDB).filter(RemediationActionDB.id == action_id).update(values)
+                db.commit()
+            act = db.get(RemediationActionDB, action_id)
+            return act.status, act.verification_details
+
     git.send()
     git.push(version="v2", revision="8")
     git.push(version="v2", revision="8")
     if fails:
-        git.push(oom(pod="web-5f9f8b6c5d-ccccc"), version="v2", revision="8")
-    assert git.fix().status == "PULL_REQUEST", "new pods get a while first"
-    git.earlier(timedelta(minutes=11))
-    git.push(*([oom(pod="web-5f9f8b6c5d-ccccc")] if fails else []), version="v2", revision="8")
-    act = git.fix()
+        git.push(crash, version="v2", revision="8")
+    assert ours()[0] == "PULL_REQUEST", "new pods get a while first"
+    ours(dispatched_at=(datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat())
+    git.push(*([crash] if fails else []), version="v2", revision="8")
+    assert git.all() == ([("lower_requests", "UNVERIFIED"), ("scale_memory", "PENDING_APPROVAL")] if fails else [("lower_requests", "COMPLETED")])
     started = "The app runs another version since the pull request was opened, "
-    assert (act.status, act.verification_details) == (("UNVERIFIED", f"{started}but it has a problem now.") if fails else ("COMPLETED", f"{started}and it has no problem."))
+    assert ours() == (("UNVERIFIED", f"{started}but it has a problem now.") if fails else ("COMPLETED", f"{started}and it has no problem."))
 
 
 def test_one_that_did_harm_does_not_go_to_git(git):
